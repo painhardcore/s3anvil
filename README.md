@@ -50,19 +50,20 @@ small requests as Warp. Multipart uploads are no faster.
 
 | | s3anvil | [Warp](https://github.com/minio/warp) | [elbencho](https://github.com/breuner/elbencho) |
 |---|---|---|---|
-| Checks downloaded bytes | Every byte, by default | Length | Optional, `--verify` |
-| Existing data in the bucket | Left alone | Wiped, unless you opt out | Depends on the paths you give it |
-| Fixed request rate | Yes, latency includes queueing | Yes, latency excludes queueing | Bytes per second only |
+| Checks downloaded bytes | Every byte, by default | Length, contents only in `atomic` | Optional, `--verify` |
+| Existing data in the bucket | Left alone | Wiped, unless you opt out | No automatic wipe |
+| Fixed request rate | Yes, latency includes queueing | Yes, latency excludes queueing | No, only bytes per second per thread |
 | Finds the highest rate for a latency target | Yes | No | No |
 | Consistency checks under concurrent writes | Yes | Yes | No |
 | Replays recorded traffic | Yes | No | No |
 | Several machines | Over SSH | Yes | Yes |
 | CPU cores per process | One, add agents for more | All | All |
 | Iceberg catalogs | Yes | Yes, alpha | No |
-| RDMA and GPU | No | RDMA, separate build | Yes |
+| S3 over RDMA, GPU memory | No | Both, separate build | Both, RDMA needs a plugin build |
 | Files and block devices | No | No | Yes |
+| Platforms | Linux | Linux, macOS, Windows, FreeBSD | Linux, macOS, Windows without S3 |
 
-Compared with Warp 1.8.2 and elbencho's documentation in December 2026.
+Compared with the source of Warp 1.8.2 and elbencho 3.4.3, December 2026.
 
 ## Docs
 
