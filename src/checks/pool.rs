@@ -181,8 +181,7 @@ pub async fn run(args: Args) -> Result<()> {
     let mut d = open(&args.template)?;
     Op::Atomic.validate_dataset(&d)?;
     ensure!(
-        !d.managed_buckets
-            && !d.zip
+        !d.zip
             && d.batch.is_none()
             && d.archive_class.is_none()
             && !d.zero_payload
@@ -196,7 +195,7 @@ pub async fn run(args: Args) -> Result<()> {
         d.size
             .saturating_mul(usize::from(args.keys) + args.concurrency),
     )?;
-    d.id = uuid::Uuid::new_v4().to_string();
+    d.start_new_run();
     d.objects = args.keys.into();
     d.seed_objects = None;
     d.seed = args.seed.unwrap_or(d.seed);

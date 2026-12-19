@@ -60,7 +60,6 @@ fn isolated(path: &Path, keys: u16, seed: u64) -> Result<Dataset> {
     ensure!(
         !d.read_only()
             && d.bucket_count() == 1
-            && !d.managed_buckets
             && !d.iceberg
             && !d.zip
             && !d.write_only
@@ -75,7 +74,7 @@ fn isolated(path: &Path, keys: u16, seed: u64) -> Result<Dataset> {
             && d.observe_endpoint.is_none(),
         "active checks need one standard writable bucket and endpoint with default encryption"
     );
-    d.id = uuid::Uuid::new_v4().to_string();
+    d.start_new_run();
     d.objects = keys.into();
     d.seed = seed;
     d.seed_objects = None;

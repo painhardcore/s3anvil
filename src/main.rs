@@ -65,7 +65,7 @@ const MAX_MULTIPART_PARTS: usize = 10_000;
 static STOP: LazyLock<watch::Sender<bool>> = LazyLock::new(|| watch::Sender::new(false));
 
 #[derive(Parser)]
-#[command(version, about = "Measure and verify S3 workloads")]
+#[command(version, about = "Benchmark S3 storage and verify the data it returns")]
 struct Cli {
     #[arg(
         long,
@@ -208,15 +208,23 @@ enum Command {
 
 #[derive(Subcommand)]
 enum Work {
+    /// Create a run and upload its objects. Start here.
     Put(Box<NewRun>),
+    /// Download objects and verify every byte
     Get(Existing),
+    /// Read object metadata with HEAD
     Stat(Existing),
+    /// Look up single keys with ListObjectsV2
     List(Existing),
     /// Verify a paginated listing of the complete seeded dataset
     ListScan(Existing),
+    /// Copy objects on the server
     Copy(Existing),
+    /// Delete the run's objects, one by one or in batches
     Delete(Existing),
+    /// Run a weighted mix of GET, PUT, HEAD, LIST, range and DELETE
     Mixed(Existing),
+    /// Download byte ranges and verify them
     Range(Existing),
     #[command(about = "Run a saved S3 Select query against discovered objects")]
     Select(Existing),
@@ -234,12 +242,15 @@ enum Work {
     BatchGet(Existing),
     /// Request restoration of archived objects
     Restore(Existing),
+    /// Create a run and upload its objects in parts
     MultipartPut(Box<NewRun>),
     /// Read individual parts from a multipart dataset.
     Multipart(Existing),
     /// Set governance retention on a dataset in an Object Lock bucket.
     Retention(Existing),
+    /// Overwrite keys and check that every read sees a complete version
     Atomic(Existing),
+    /// Set and read back object tags
     Tagging(Existing),
     /// Fetch and validate object access control lists
     AclGet(Existing),
@@ -249,12 +260,17 @@ enum Work {
     BucketAclGet(Existing),
     /// Write and verify tags on the run's disposable buckets
     BucketTagging(Existing),
+    /// Check DeleteObjects on disposable keys
     MultiDelete(Existing),
+    /// Append to objects in an S3 Express directory bucket
     Append(Existing),
+    /// Check metadata replacement through server-side copy
     Metadata(Existing),
+    /// Check version creation, reads and deletion on a versioned bucket
     Versioned(Existing),
     /// Run weighted GET, HEAD, PUT, and DELETE against explicit object versions.
     VersionedMixed(Existing),
+    /// Check conditional writes with If-Match and If-None-Match
     Conditional(Existing),
 }
 
@@ -1850,6 +1866,12 @@ impl Dataset {
 
     fn stored_checksum(&self) -> Option<integrity::Checksum> {
         self.checksum.filter(|c| *c != integrity::Checksum::Md5)
+    }
+
+    fn start_new_run(&mut self) {
+        self.id = Uuid::new_v4().to_string();
+        // The buckets still belong to the original run, so only its cleanup may delete them.
+        self.managed_buckets = false;
     }
 
     fn has_managed_encryption(&self) -> bool {

@@ -133,10 +133,10 @@ pub async fn run(args: Args) -> Result<()> {
         };
         if spec.op == Op::Put {
             ensure!(
-                !d.read_only() && !d.managed_buckets && d.archive_class.is_none(),
-                "tenant writes require a writable template in an existing bucket"
+                !d.read_only() && d.archive_class.is_none(),
+                "tenant writes require a writable template"
             );
-            d.id = uuid::Uuid::new_v4().to_string();
+            d.start_new_run();
             d.objects = spec.requests;
             d.seed_objects = None;
             d.validate()?;

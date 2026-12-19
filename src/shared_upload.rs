@@ -69,7 +69,6 @@ fn prepare(d: &mut Dataset, agents: usize, concurrency: usize) -> Result<usize> 
     ensure!(
         !d.read_only()
             && d.objects == 1
-            && !d.managed_buckets
             && d.bucket_count() == 1
             && !d.write_only
             && !d.zip
@@ -259,7 +258,7 @@ pub async fn run(args: Args) -> Result<()> {
     let mut stop = STOP.subscribe();
     cluster::validate_hosts(&args.agents)?;
     let mut dataset = open(&args.template)?;
-    dataset.id = uuid::Uuid::new_v4().to_string();
+    dataset.start_new_run();
     dataset.size = args.size;
     dataset.objects = 1;
     dataset.seed_objects = None;

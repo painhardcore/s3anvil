@@ -166,6 +166,19 @@ def exercise(work, endpoint, env):
     example, summary = cli("model", run, *options)
     assert json.loads(summary)["targets"][0]["cleaned"]
     events = (Path(example)/"model"/"steps.json").read_bytes()
+    managed = Path(cli("bench", "put", *base, "--managed-buckets", "1")[0])
+    disposable = f"{endpoint}/{json.loads((managed/'manifest.json').read_text())['bucket']}"
+    cli("bench", "get", managed, "--trace")
+    for command in [("model", managed, *options), ("atomic-pool", managed, "--keys", "2", "--rounds", "2"),
+                    ("replay", *managed.glob("trace-*.tsv.zst"), "--target", managed),
+                    ("shared-upload", managed, "--agent", "local", "--agent", "local",
+                     "--size", "10485760", "--part-size", "5242880")]:
+        borrowed = cli(*command)[0]
+        cli("clean", borrowed)
+        cli("test", managed)
+    cli("clean", managed)
+    assert subprocess.run(["curl", "-fsS", "--aws-sigv4", "aws:amz:us-east-1:s3", "--user",
+                           "anvil:objelith-secret", disposable], capture_output=True).returncode == 22
     assert {s["action"] for s in json.loads(events)} == {"get", "put", "head", "list", "range", "delete", "copy"}
 
     def compare(other_work, other, other_env):

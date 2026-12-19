@@ -212,14 +212,13 @@ impl Plan {
         );
         ensure!(
             !dataset.read_only()
-                && !dataset.managed_buckets
                 && !dataset.write_only
                 && !dataset.zip
                 && !dataset.iceberg
                 && dataset.batch.is_none()
                 && dataset.archive_class.is_none()
                 && dataset.minimum_size() == dataset.size,
-            "replay needs a writable fixed-size run in an existing bucket"
+            "replay needs a writable fixed-size run"
         );
         let events = trace::replay_events(
             &args.traces,
@@ -240,7 +239,7 @@ impl Plan {
                 .max()
                 .context("empty trace")?
         ];
-        dataset.id = uuid::Uuid::new_v4().to_string();
+        dataset.start_new_run();
         dataset.objects = live.len() as u64;
         dataset.seed_objects = None;
         dataset.validate()?;

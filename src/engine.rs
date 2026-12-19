@@ -2124,15 +2124,6 @@ pub async fn measure(
                             break;
                         }
                     }
-                    if deadline.is_some_and(|end| Instant::now() >= end) {
-                        if load.poisson {
-                            available = Instant::now();
-                            tally.missed += 1;
-                            continue;
-                        }
-                        tally.missed += remaining();
-                        break;
-                    }
                     due
                 } else {
                     let now = Instant::now();

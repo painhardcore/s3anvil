@@ -49,6 +49,10 @@ def exercise(work, endpoint, env):
     for i, t in times.items():
         assert abs(t - 500000*(math.sqrt(1 + i-i%2) - 1)) <= 1
     assert cli(*command, "--poisson", check=False).returncode
+    # The last arrivals fall within the timer's 1 ms resolution of the deadline. Idle workers must still send them.
+    for _ in range(3):
+        report = json.loads(cli("bench", "get", path, "--rate", "2000", "--duration", "1", "--concurrency", "256").stdout)
+        assert report["scheduled"] == report["successful"] == 2000 and not report["missed"], report
     assert cli("bench", "get", path, "--end-rate", "10", check=False).returncode
     cli("clean", path)
 
