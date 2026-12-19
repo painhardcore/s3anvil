@@ -3,6 +3,12 @@ name = "s3anvil"
 version = "1.0.0"
 edition = "2024"
 license = "Apache-2.0"
+description = "Benchmark S3 storage and verify the data it returns"
+repository = "https://github.com/painhardcore/s3anvil"
+homepage = "https://painhardcore.github.io/s3anvil/"
+keywords = ["s3", "benchmark", "load-testing", "object-storage", "minio"]
+categories = ["command-line-utilities", "development-tools::profiling"]
+exclude = ["benchmarks", "docs", "tests"]
 
 [dependencies]
 aws-smithy-http-client = { version = "1", features = ["rustls-aws-lc"] }

@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    env:
+      OBJELITH_VERSION: v1.0.1
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Download objelith
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$OBJELITH_VERSION" --repo painhardcore/objelith --pattern '*linux-amd64.tar.gz*' --dir "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          sha256sum --check ./*.sha256
+          tar -xzf ./*linux-amd64.tar.gz --strip-components=1
+          echo "OBJELITH_BIN=$RUNNER_TEMP/objelith" >> "$GITHUB_ENV"
+      - name: Integration tests
+        env:
+          S3ANVIL_BIN: ${{ github.workspace }}/target/release/s3anvil
+        run: |
+          for test in objelith live warp_yaml scheduled trace replay multipart checksums report preview restore cosbench cosbench_driver warp_compare; do
+            echo "::group::$test"
+            python3 "tests/$test.py"
+            echo "::endgroup::"
+          done
+
+  docs:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run build

@@ -29,11 +29,11 @@ client.add_argument("--build-release", action="store_true", help="build the lock
 parser.add_argument("--pairs", type=int, default=5)
 parser.add_argument("--concurrency", type=int, default=4)
 parser.add_argument("--rate", type=int, help="match delivered GET/s, report client-specific latency clocks separately")
-parser.add_argument("--get-objects", type=int, default=1, help="size of the seeded 4 KiB GET working set")
+parser.add_argument("--get-objects", type=int, default=10000, help="number of seeded keys in the small GET workloads")
 parser.add_argument("--verify-get", action="store_true", help="verify seeded s3anvil GETs and suppress unequal Warp ratios")
 parser.add_argument("--match-duration", action="store_true",
                     help="compatibility flag, matching durations and fresh PUT keys are always enabled")
-parser.add_argument("--duration", type=int, default=5, help="measurement seconds per client")
+parser.add_argument("--duration", type=int, default=20, help="measurement seconds per client")
 parser.add_argument("--warmup", type=int, help="seconds for each unmeasured warm-up run")
 parser.add_argument("--live-keys", type=int, default=1000000, help="mixed object limit, or 0 to inspect the older overwrite mix")
 parser.add_argument("--only", action="append", help="workload name, repeatable")
@@ -47,22 +47,25 @@ if args.isolate_server and len(cpus) < 2:
 server_cpus = ",".join(map(str, cpus[1:])) if args.isolate_server else None
 MiB = 1024 * 1024
 # Warp refuses a mixed run unless it seeds more objects than workers.
-MIXED_OBJECTS = max(16, 2 * args.concurrency)
+MIXED_OBJECTS = max(2000, 2 * args.concurrency)
+LARGE_OBJECTS = 64
 WORKLOADS = {
     "get-4KiB": dict(size=4096, objects=args.get_objects,
                      warp=["get", "--obj.size=4KiB", f"--objects={args.get_objects}", "--list-existing"],
                      anvil=["bench", "get", "{run}"]),
-    "put-4KiB": dict(size=4096, objects=0,
-                     warp=["put", "--obj.size=4KiB"],
-                     anvil=["bench", "put", "--objects", "6000", "--size", "4096"]),
-    "mixed-1MiB": dict(size=MiB, objects=MIXED_OBJECTS,
-                       warp=["mixed", "--obj.size=1MiB", f"--objects={MIXED_OBJECTS}", "--get-distrib=9",
-                             "--put-distrib=1", "--stat-distrib=0", "--delete-distrib=0"],
-                       anvil=["bench", "mixed", "{run}", "--size-only"]),
-    "churn-4KiB": dict(size=4096, objects=512,
-                       warp=["mixed", "--obj.size=4KiB", "--objects=512", "--get-distrib=6",
-                             "--put-distrib=2", "--stat-distrib=0", "--delete-distrib=2"],
-                       anvil=["bench", "mixed", "{run}", "--size-only", "--mix", "get=6,put=2,delete=2"]),
+    "get-64KiB": dict(size=64 * 1024, objects=args.get_objects,
+                      warp=["get", "--obj.size=64KiB", f"--objects={args.get_objects}", "--list-existing"],
+                      anvil=["bench", "get", "{run}"]),
+    "get-8MiB": dict(size=8 * MiB, objects=LARGE_OBJECTS,
+                     warp=["get", "--obj.size=8MiB", f"--objects={LARGE_OBJECTS}", "--list-existing"],
+                     anvil=["bench", "get", "{run}"]),
+    "put-64KiB": dict(size=64 * 1024, objects=0,
+                      warp=["put", "--obj.size=64KiB"],
+                      anvil=["bench", "put", "--objects", "6000", "--size", str(64 * 1024)]),
+    "mixed-64KiB": dict(size=64 * 1024, objects=MIXED_OBJECTS,
+                        warp=["mixed", "--obj.size=64KiB", f"--objects={MIXED_OBJECTS}", "--get-distrib=45",
+                              "--stat-distrib=30", "--put-distrib=15", "--delete-distrib=10"],
+                        anvil=["bench", "mixed", "{run}", "--size-only", "--mix", "get=45,stat=30,put=15,delete=10"]),
     "multipart-64MiB": dict(size=64 * MiB, objects=0,
                             warp=["multipart-put", "--parts=8", "--part.size=8MiB", "--part.concurrent=1", "--checksum=CRC32"],
                             anvil=["bench", "multipart-put", "--objects", "8", "--size", str(64 * MiB)]),
@@ -135,7 +138,8 @@ def measure(work, endpoint, env, name, tool, duration):
     target = ["--endpoint", endpoint, "--bucket", bucket, "--output", str(work/"runs")]
     dataset = None
     seed = None
-    if w["objects"] and (tool == "anvil" or name == "get-4KiB"):
+    get = w["warp"][0] == "get"
+    if w["objects"] and (tool == "anvil" or get):
         seed = [str(anvil), "bench", "put", *target, "--objects", str(w["objects"]), "--size", str(w["size"])]
         dataset = run(*seed).splitlines()[0]
     setup_s = time.monotonic() - setup_start
@@ -143,9 +147,9 @@ def measure(work, endpoint, env, name, tool, duration):
     multipart = name == "multipart-64MiB"
     mixed = w["warp"][0] == "mixed"
     part_size = 8 * MiB if multipart else None
-    lifecycle = "hot" if name == "get-4KiB" else "fresh"
-    if name == "get-4KiB" and args.get_objects > 1:
-        lifecycle = "working-set"
+    lifecycle = "fresh"
+    if get:
+        lifecycle = "working-set" if w["objects"] > 1 else "hot"
     if mixed:
         lifecycle = "growing" if tool == "warp" or args.live_keys else "overwrite"
     if tool == "warp":
@@ -156,11 +160,11 @@ def measure(work, endpoint, env, name, tool, duration):
             command.append(f"--rps-limit={args.rate}")
     else:
         command = [part.replace("{run}", dataset or "") for part in w["anvil"]]
-        if name == "get-4KiB":
+        if get:
             if not args.verify_get:
                 command.append("--size-only")
-            if args.get_objects > 1:
-                command += ["--key-order", "shuffled"]
+            if w["objects"] > 1:
+                command += ["--key-order", "random"]
         if dataset is None:
             command += [*target, "--fresh-keys"]
         if mixed and args.live_keys:
@@ -184,7 +188,7 @@ def measure(work, endpoint, env, name, tool, duration):
         require(sample["elapsed_s"] >= duration, "short s3anvil measurement")
         if dataset is None:
             require(objects == sample["successful"], "PUT inventory mismatch")
-    if name == "get-4KiB":
+    if get:
         require(objects == w["objects"], "GET working set changed")
     if lifecycle == "growing":
         puts = sample["latency"].get("PUT", {}).get("successful", 0)
@@ -204,9 +208,7 @@ def measure(work, endpoint, env, name, tool, duration):
                   inventory_s=inventory_s, load_average=load_average,
                   client_command=portable([*timed, *command]), seed_command=portable(seed) if seed else None)
     sample["phase_resources"] = phase_resources(sample)
-    operations = {"GET": 9, "PUT": 1} if mixed else {w["warp"][0].upper(): 1}
-    if name == "churn-4KiB":
-        operations = {"GET": 6, "PUT": 2, "DELETE": 2}
+    operations = {"GET": 45, "STAT": 30, "PUT": 15, "DELETE": 10} if mixed else {w["warp"][0].upper(): 1}
     settings = dict(
         workload=name, size=w["size"], initial_objects=w["objects"], key_lifecycle=lifecycle,
         operations=operations,
@@ -220,8 +222,8 @@ def measure(work, endpoint, env, name, tool, duration):
     if args.rate:
         settings["latency_origin"] = "scheduled arrival" if tool == "anvil" else "after limiter"
     if lifecycle == "working-set":
-        settings["selection"] = "shuffled" if tool == "anvil" else "Warp existing objects"
-    if name == "get-4KiB" and args.verify_get and tool == "anvil":
+        settings["selection"] = "uniform random"
+    if get and args.verify_get and tool == "anvil":
         settings["verification"] = "seeded payload"
     return sample, flags, settings
 
@@ -289,8 +291,8 @@ def benchmark():
     partial.replace(args.out)
 
 
-if args.rate is not None and (args.rate < 1 or args.only != ["get-4KiB"]):
-    parser.error("--rate requires a positive rate and --only get-4KiB")
+if args.rate is not None and (args.rate < 1 or not args.only or any(not name.startswith("get-") for name in args.only)):
+    parser.error("--rate requires a positive rate and --only with GET workloads")
 if args.get_objects < 1:
     parser.error("--get-objects must be positive")
 if args.warmup is None:
@@ -299,8 +301,8 @@ if not 1 <= args.warmup <= 86400 or not 1 <= args.duration <= 86400:
     parser.error("warmup and duration must be in 1..86400 seconds")
 if args.pairs < 1:
     parser.error("--pairs must be at least one")
-if args.live_keys < 0 or (not args.live_keys and (not args.only or "churn-4KiB" in args.only)):
-    parser.error("churn requires a positive --live-keys budget")
+if args.live_keys < 0 or (not args.live_keys and (not args.only or "mixed-64KiB" in args.only)):
+    parser.error("mixed requires a positive --live-keys budget")
 if not 1 <= args.concurrency <= 4096:
     parser.error("--concurrency must be 1..4096")
 if unknown := set(args.only or []) - WORKLOADS.keys():

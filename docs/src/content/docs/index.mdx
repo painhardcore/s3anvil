@@ -1,0 +1,64 @@
+---
+title: s3anvil
+description: Benchmark S3 storage and verify the data it returns. A single binary with repeatable workloads and safe cleanup.
+template: splash
+hero:
+  title: Benchmark S3. Trust the bytes.
+  tagline: Load test any S3-compatible storage and check every byte it returns. One binary that never touches data it didn't create.
+  actions:
+    - text: Quick start
+      link: start/quick-start/
+      variant: primary
+    - text: Coming from Warp?
+      link: guides/from-warp/
+      variant: minimal
+---
+
+```sh
+s3anvil bench put --endpoint http://127.0.0.1:9000 --managed-buckets 1 --objects 2000 --size 65536
+s3anvil bench get RUN --duration 30 --key-order random
+s3anvil clean RUN
+```
+
+## What people use it for
+
+<div class="features">
+
+**Choosing a server.** [Run the same workload on two servers](guides/compare-servers/) and compare them.
+
+**Sizing a cluster.** [Find the highest rate](guides/find-the-limit/) that still meets your latency target.
+
+**Guarding a build.** [Fail CI](guides/ci/) when storage gets slower or returns an error.
+
+**Finding bugs.** [Look for](guides/correctness/) wrong bytes, stale reads and torn writes.
+
+**Reproducing an incident.** [Replay a trace](guides/replay/) and shrink it to the requests that fail.
+
+**Reusing old tests.** Run your [Warp](guides/from-warp/) and [COSBench](guides/cosbench/) files as they are.
+
+</div>
+
+## How it compares with Warp
+
+import WarpChart from '../../components/WarpChart.astro';
+
+<WarpChart />
+
+[How we measured, and where s3anvil doesn't win](project/benchmarks/).
+
+<style>{`
+  .features {
+    display: grid;
+    gap: 0.25rem 3rem;
+  }
+  .features p {
+    margin: 0;
+    padding-block: 0.75rem;
+    border-top: 1px solid var(--sl-color-gray-5);
+  }
+  @media (min-width: 50rem) {
+    .features {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+`}</style>

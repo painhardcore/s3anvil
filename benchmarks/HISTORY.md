@@ -1,6 +1,8 @@
-# Objelith performance comparison
+# Benchmark history
 
-## Version 1.0.0
+Engineering notes from development: paired runs, experiments and the changes they led to. Most used short windows and a single hot key, so use the [published benchmarks](../docs/src/content/docs/project/benchmarks.mdx) for comparisons.
+
+## One-key release check, 2026-12-18
 
 Five alternating pairs per row compare s3anvil 1.0.0 with Warp v1.8.2 on Objelith 1.0.1. Each tool ran a separate five-second warm-up, then five seconds per measurement. Clients took turns on CPU 0 of a four-core AMD EPYC 7543 virtual machine. Objelith ran on CPUs 1–3 with a fresh process and data directory for each sample. Transport was HTTP over loopback with SigV4. No recorded run had an error. The s3anvil binary was built on 2026-12-18, before the final refactoring of the 1.0.0 source, and the trials were not repeated. Raw samples, commands and binary hashes are saved for [1](../benchmarks/objelith-warp-1.0.0-workers1.json), [4](../benchmarks/objelith-warp-1.0.0-workers4.json), [16](../benchmarks/objelith-warp-1.0.0-workers16.json) and [64](../benchmarks/objelith-warp-1.0.0-workers64.json) workers.
 

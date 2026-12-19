@@ -1,0 +1,40 @@
+<svg class="wc" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 288" role="img" aria-label="s3anvil compared with Warp. GET 4 KiB: 5.0 times the throughput, 18% of the CPU. GET 64 KiB: 3.7 times the throughput, 25% of the CPU. GET 8 MiB: 1.6 times the throughput, 50% of the CPU. PUT 64 KiB: 1.2 times the throughput, 35% of the CPU. Mixed 64 KiB: 1.9 times the throughput, 41% of the CPU. Multipart 64 MiB: 0.8 times the throughput, 105% of the CPU.">
+<style>
+.wc{--bar:#c9501f;--ink:#1d2731;--soft:#55656f;--grid:#c9d2cd;font-family:Barlow,system-ui,sans-serif}
+@media (prefers-color-scheme:dark){.wc{--bar:#e8693d;--ink:#f4f7f5;--soft:#a9b5b0;--grid:#3a4852}}
+.wc text{fill:var(--ink);font-size:14px}
+.wc .soft{fill:var(--soft);font-size:13px}
+.wc .head{font-weight:600;font-size:15px}
+.wc .bar{fill:var(--bar)}
+.wc .range{stroke:var(--ink);stroke-width:1.5}
+.wc .ref{stroke:var(--soft);stroke-width:1.5;stroke-dasharray:4 3}
+.wc .base{stroke:var(--grid)}
+</style>
+<text class="head" x="130" y="18">Throughput (longer is better)</text>
+<text class="soft" x="179.6" y="50" text-anchor="middle">Warp</text>
+<text x="0" y="75.0">GET 4 KiB</text>
+<g><title>GET 4 KiB: 5.0× of Warp, 4.5× to 5.3× across 5 pairs</title><path class="bar" d="M130 62H375.1q4 0 4 4v8q0 4 -4 4H130z"/><path class="range" d="M353.8 70.0H392.7"/><text x="400.7" y="75.0">5.0×</text></g>
+<text x="0" y="109.0">GET 64 KiB</text>
+<g><title>GET 64 KiB: 3.7× of Warp, 3.5× to 3.9× across 5 pairs</title><path class="bar" d="M130 96H310.8q4 0 4 4v8q0 4 -4 4H130z"/><path class="range" d="M304.0 104.0H324.8"/><text x="332.8" y="109.0">3.7×</text></g>
+<text x="0" y="143.0">GET 8 MiB</text>
+<g><title>GET 8 MiB: 1.6× of Warp, 1.5× to 1.7× across 5 pairs</title><path class="bar" d="M130 130H204.8q4 0 4 4v8q0 4 -4 4H130z"/><path class="range" d="M206.6 138.0H213.1"/><text x="221.1" y="143.0">1.6×</text></g>
+<text x="0" y="177.0">PUT 64 KiB</text>
+<g><title>PUT 64 KiB: 1.2× of Warp, 1.1× to 1.3× across 5 pairs</title><path class="bar" d="M130 164H183.9q4 0 4 4v8q0 4 -4 4H130z"/><path class="range" d="M183.5 172.0H195.8"/><text x="203.8" y="177.0">1.2×</text></g>
+<text x="0" y="211.0">Mixed 64 KiB</text>
+<g><title>Mixed 64 KiB: 1.9× of Warp, 1.8× to 2.0× across 5 pairs</title><path class="bar" d="M130 198H218.2q4 0 4 4v8q0 4 -4 4H130z"/><path class="range" d="M217.0 206.0H227.6"/><text x="235.6" y="211.0">1.9×</text></g>
+<text x="0" y="245.0">Multipart 64 MiB</text>
+<g><title>Multipart 64 MiB: 0.8× of Warp, 0.7× to 1.1× across 5 pairs</title><path class="bar" d="M130 232H167.5q4 0 4 4v8q0 4 -4 4H130z"/><path class="range" d="M166.1 240.0H184.6"/><text x="192.6" y="245.0">0.8×</text></g>
+<path class="base" d="M130 56V258"/>
+<path class="ref" d="M179.6 56V258"/>
+<text class="head" x="490" y="18">CPU per request (shorter is better)</text>
+<text class="soft" x="693.7" y="50" text-anchor="middle">Warp</text>
+<g><title>GET 4 KiB: 18% of Warp, 18% to 19% across 5 pairs</title><path class="bar" d="M490 62H523.6q4 0 4 4v8q0 4 -4 4H490z"/><path class="range" d="M526.0 70.0H529.3"/><text x="537.3" y="75.0">18%</text></g>
+<g><title>GET 64 KiB: 25% of Warp, 24% to 26% across 5 pairs</title><path class="bar" d="M490 96H537.2q4 0 4 4v8q0 4 -4 4H490z"/><path class="range" d="M538.6 104.0H542.3"/><text x="550.3" y="109.0">25%</text></g>
+<g><title>GET 8 MiB: 50% of Warp, 48% to 51% across 5 pairs</title><path class="bar" d="M490 130H588.8q4 0 4 4v8q0 4 -4 4H490z"/><path class="range" d="M587.1 138.0H594.4"/><text x="602.4" y="143.0">50%</text></g>
+<g><title>PUT 64 KiB: 35% of Warp, 29% to 38% across 5 pairs</title><path class="bar" d="M490 164H556.6q4 0 4 4v8q0 4 -4 4H490z"/><path class="range" d="M550.1 172.0H567.7"/><text x="575.7" y="177.0">35%</text></g>
+<g><title>Mixed 64 KiB: 41% of Warp, 40% to 44% across 5 pairs</title><path class="bar" d="M490 198H569.1q4 0 4 4v8q0 4 -4 4H490z"/><path class="range" d="M572.1 206.0H578.8"/><text x="586.8" y="211.0">41%</text></g>
+<g><title>Multipart 64 MiB: 105% of Warp, 87% to 115% across 5 pairs</title><path class="bar" d="M490 232H699.1q4 0 4 4v8q0 4 -4 4H490z"/><path class="range" d="M668.2 240.0H723.3"/><text x="731.3" y="245.0">105%</text></g>
+<path class="base" d="M490 56V258"/>
+<path class="ref" d="M693.7 56V258"/>
+<text class="soft" x="0" y="280">Median of 5 paired runs, one client CPU core. Thin lines show the range.</text>
+</svg>

@@ -1,0 +1,17 @@
+---
+import svg from '../assets/warp-chart.svg?raw';
+---
+
+<figure class="warp-chart not-content" set:html={svg} />
+
+<style>
+  .warp-chart {
+    margin: 1.5rem 0;
+    overflow-x: auto;
+  }
+  .warp-chart :global(svg) {
+    width: 100%;
+    min-width: 40rem;
+    height: auto;
+  }
+</style>

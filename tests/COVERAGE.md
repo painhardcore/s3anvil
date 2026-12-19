@@ -1,4 +1,6 @@
-# S3 capability coverage
+# Test coverage
+
+Which test proves which feature, and the results of earlier compatibility runs. For the short version, read the [compatibility page](../docs/src/content/docs/project/compatibility.md).
 
 The tools pinned under [reference versions](#reference-versions) define the comparison set. An acceptance test named `objelith` is a step in `tests/objelith.py`, which runs against a temporary Objelith server with one ordinary and one versioned bucket. A passing test covers the options it names and nothing more.
 
@@ -59,7 +61,7 @@ The tools pinned under [reference versions](#reference-versions) define the comp
 | Multi-bucket phases | `bench put --bucket FIRST --additional-bucket SECOND` or `--managed-buckets N` | Common endpoint group; create and delete permissions for managed buckets | `objelith`: routing, agents, pagination, disposable buckets, repeatable cleanup and unrelated data preservation | Done for existing and disposable buckets |
 | Read assignment and repetition | `distributed get RUN --agent local --agent local --concurrency 4 --repeat 3 --dynamic --key-order shuffled` | Readable dataset | `assignment` verifies 101 keys, both schedulers and cancellation across two agents | Finite read workloads |
 | Ordered mixed operations | `bench mixed RUN --sequence get,stat,get,put` | Writable dataset | `assignment` checks global request order across agents and a bounded live sequence | Logical order, up to 32 entries |
-| [YCSB A–F presets](../README.md#ycsb-record-workloads) | `bench mixed RUN --ycsb a --requests 1000` | Fixed-size generated records | `ycsb` checks logical operation counts and transferred bytes for every preset, distributed scans and cleanup | Native approximations. No Java throughput equivalence established |
+| [YCSB A–F presets](../docs/src/content/docs/reference/load.md#ycsb-presets) | `bench mixed RUN --ycsb a --requests 1000` | Fixed-size generated records | `ycsb` checks logical operation counts and transferred bytes for every preset, distributed scans and cleanup | Native approximations. No Java throughput equivalence established |
 | Seeded key selection | `--key-order shuffled/zipfian/hotspot/latest/exponential` | Fixed dataset or discovered reads | `keys` frequency, bounds and permutations. Two local agents verified shard ownership. Latest uses descending indices. |
 | Timed batched delete | `bench delete RUN --delete-batch-size 1000` | Run-owned dataset | `objelith` uneven multi-bucket batches. `live` detects a per-key error in HTTP 200. |
 | Time to first listed object | `bench list-scan RUN --first-object` | ListObjectsV2 | `report` checks decoded page timing, traces, compare and merge. |
@@ -73,7 +75,7 @@ The tools pinned under [reference versions](#reference-versions) define the comp
 | Benchmark regression limits | `compare BASELINE CANDIDATE --min-throughput-ratio N --max-p99-ratio M --max-ttfb-p99-ratio P` | Complete, comparable saved runs | `objelith` and `tests/report.py`: accepted and rejected thresholds, mixed payload settings rejected, older results readable | Done |
 | Distributed execution | `distributed OP RUN --agent HOST` | SSH key auth and host keys; same binary on agents | `objelith`: two local agents, merged histogram, interrupt | Done locally and with one loopback SSH agent |
 | Warp existing objects and prefixes | `run-warp FILE` with `params.list-existing`, `params.list-flat` and `io.prefix` | List and read access | `tests/warp_yaml.py` checks offline preview, flat and recursive catalogs, size-only GET, random ranges, per-key version limits, unchanged version inventory and generated prefix cleanup | GET and STAT only. Skips empty objects and caps discovery at one million records. |
-| Warp v1 YAML | `run-warp FILE --var Host=HOST --preview` | Existing bucket and external credentials | `warp_yaml` and `silo` check nine workloads including ZIP, ranges, seeded sizes, SHA256, budget enforcement, invalid inputs, timed one-pass delete and sentinel survival. `warp_yaml` previews the nine pinned upstream `yml-samples` without credentials and runs versioned get, stat and list with two versions per key | [Supported subset](../README.md#warp-yaml-workloads) |
+| Warp v1 YAML | `run-warp FILE --var Host=HOST --preview` | Existing bucket and external credentials | `warp_yaml` and `silo` check nine workloads including ZIP, ranges, seeded sizes, SHA256, budget enforcement, invalid inputs, timed one-pass delete and sentinel survival. `warp_yaml` previews the nine pinned upstream `yml-samples` without credentials and runs versioned get, stat and list with two versions per key | [Supported subset](../docs/src/content/docs/guides/from-warp.md) |
 | Shared multipart reads | `distributed multipart RUN --random-parts --ttfb` | One completed multipart object | `multipart` compares the parts with an independent GET and checks an identical schedule across one process and two agents | Two local agents |
 | Shared multipart writes | `shared-upload RUN --agent local --agent local --size 10485797 --part-size 5242880` | One writable bucket, at least one part per agent | `multipart` checks SHA256, alternating parts, a short final part, full readback, duplicate receipts, timeouts and lost agent cleanup. `ssh_agent` verifies the same upload split across local and SSH agents | One physical host |
 | Time-scaled trace replay | `replay TRACE... --target RUN --speed 2` | Writable fixed-size template | `replay` checks Warp key dependencies, native ranges, batched deletion, caps, interruption and failures requiring noncontiguous or overlapping events | Successful rows plus failed reads with explicit expected HTTP status |
@@ -105,7 +107,7 @@ The tools pinned under [reference versions](#reference-versions) define the comp
 
 ## Release verification for 1.0.0
 
-On 2026-12-19 the Linux x86_64 build passed [the release suite](../tests/release.py) with every optional fixture enabled: formatting, Clippy with warnings denied, 27 Rust tests, Objelith 1.0.1, Silo `RELEASE.2026-12-07T07-00-00Z`, loopback SSH, the pinned HSBench client, Moto, PyIceberg 0.12.0, the Apache Iceberg reference server, the original COSBench CLI and its Java driver service. The executable is 43,001,296 bytes, built with Rust 1.100.1, SHA-256 `54481ce8bfb475392d15e464c3c16924f3959ae17db84789957d5c13b18ef59f`.
+On 2026-12-19 the Linux x86_64 build passed every fixture in [the release suite](release.py): formatting, Clippy with warnings denied, 27 Rust tests, Objelith 1.0.1, Silo `RELEASE.2026-12-07T07-00-00Z`, loopback SSH, the pinned HSBench client, Moto, PyIceberg 0.12.0, the Apache Iceberg reference server, the original COSBench CLI and its Java driver service. The executable is 42,942,304 bytes, built with Rust 1.100.1, SHA-256 `6006bab41181e1176d21a1c8ad40822a0e167e0e6bfd9ad4db2dc9c34f5d5d02`.
 
 Linux x86_64 is the only platform tested. These are the known gaps in this release:
 
@@ -122,7 +124,7 @@ Linux x86_64 is the only platform tested. These are the known gaps in this relea
 
 Run the provider checks with `python3 tests/providers.py --help`.
 
-A script checked the subcommands and flags of every `s3anvil` command in the README and this page against the 1.0.0 binary. The README scenario and Warp YAML example also ran against Objelith without failures.
+A script checked the subcommands and flags of every `s3anvil` command in the README, the website and this page against the 1.0.0 binary. A second script ran the documented workflows against Objelith.
 
 ## Behavioral differences from Warp v1.8.2
 

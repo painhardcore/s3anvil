@@ -1,0 +1,70 @@
+---
+title: Benchmarks
+description: How much load s3anvil and Warp generate from one CPU core, how we measured it, and where s3anvil doesn't win.
+---
+
+import WarpChart from '../../../components/WarpChart.astro';
+import WarpTable from '../../../components/WarpTable.astro';
+
+A load generator is useful while it is faster than the server. We gave s3anvil and
+[Warp](https://github.com/minio/warp) one CPU core each, the same server and the same work, and
+measured how much load came out.
+
+<WarpChart />
+
+## At full speed
+
+Sixteen workers, each sending its next request as soon as the last one finishes.
+
+<WarpTable set="closed" />
+
+Ratios are s3anvil divided by Warp. A throughput range that includes 1× means no clear winner. Memory
+is the client's peak.
+
+**s3anvil is ahead on small objects.** The smaller the object, the more a client's own overhead counts.
+
+**It isn't ahead on multipart uploads.** Warp was faster at the median, the range crosses 1×, and CPU use
+is about the same. Both spend most of their time hashing data.
+
+**PUT is mostly limited by the server.** s3anvil used about a third of its core there, so the throughput
+says little about the client. The CPU column says more.
+
+## At a fixed rate
+
+The fairer test of cost is the same work for both: 1,000 GETs of 64 KiB per second, with 64 workers.
+
+<WarpTable set="paced" />
+
+## What was the same
+
+- Object size and count, operation mix, worker count, signing and payload checksums
+- 10,000 random keys for the small GETs, 64 for 8 MiB, and 2,000 starting objects for the mix
+- A fresh server and empty disk for every sample
+- Length checks only. s3anvil ran with `--size-only`, because Warp doesn't compare contents on GET
+
+The mix is Warp's default: 45% GET, 30% HEAD, 15% PUT and 10% DELETE.
+
+## What was not
+
+- **Cores.** Warp uses every core it gets, and s3anvil uses one per process. On a large machine, compare
+  Warp with [several s3anvil agents](../../guides/distributed/). These numbers are per core.
+- **Order.** In the mix, both tools match the percentages but not the exact order of requests or keys.
+- **Retries.** s3anvil doesn't retry here. Warp keeps its default and doesn't report retries.
+- **Latency.** We don't compare it. At full speed the faster client loads the server more, and at a fixed
+  rate the two tools start the clock at different moments.
+
+## Setup
+
+December 2026. Release candidate builds of s3anvil 1.0.0, Warp 1.8.2 and objelith 1.0.1 on a 4-core AMD EPYC 7543 virtual machine.
+The client ran on core 0 and the server on cores 1 to 3, over HTTP on loopback. Five pairs per workload,
+alternating which tool went first, with 3 seconds of warm-up and 10 seconds measured.
+
+The raw data records the hash of each build. The full-speed build predates a fix to how fixed-rate runs end,
+and both predate a change to commands that reuse a run's bucket. Neither affects the workloads shown.
+
+Client and server shared a machine, so don't expect the same absolute numbers over a network.
+
+## Run it yourself
+
+The [script, raw samples and instructions](https://github.com/painhardcore/s3anvil/tree/master/benchmarks)
+are in the repository.

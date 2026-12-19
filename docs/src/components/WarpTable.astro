@@ -1,0 +1,32 @@
+---
+import data from '../data/benchmarks.json';
+
+const { set } = Astro.props as { set: 'closed' | 'paced' };
+const rate = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: v < 100 ? 1 : 0 });
+const percent = (v: number) => `${Math.round(v * 100)}%`;
+---
+
+<table>
+  <thead>
+    <tr>
+      <th>Workload</th>
+      <th style="text-align: right">s3anvil ops/s</th>
+      <th style="text-align: right">Warp ops/s</th>
+      <th style="text-align: right">Throughput (range)</th>
+      <th style="text-align: right">CPU per request (range)</th>
+      <th style="text-align: right">Memory</th>
+    </tr>
+  </thead>
+  <tbody>
+    {data[set].map((row) => (
+      <tr>
+        <td>{row.name}</td>
+        <td style="text-align: right">{rate(row.s3anvil.ops_s)}</td>
+        <td style="text-align: right">{rate(row.warp.ops_s)}</td>
+        <td style="text-align: right">{row.throughput.median.toFixed(2)}× ({row.throughput.min.toFixed(2)}–{row.throughput.max.toFixed(2)})</td>
+        <td style="text-align: right">{percent(row.cpu.median)} ({percent(row.cpu.min)}–{percent(row.cpu.max)})</td>
+        <td style="text-align: right">{percent(row.memory.median)}</td>
+      </tr>
+    ))}
+  </tbody>
+</table>
