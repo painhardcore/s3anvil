@@ -1,0 +1,197 @@
+{
+  "cpu": 0,
+  "machine": "x86_64",
+  "available_cpus": 4,
+  "load_average": [
+    4.11474609375,
+    3.32666015625,
+    2.23291015625
+  ],
+  "duration_s": 3,
+  "pairs": 5,
+  "payload_bytes": 4096,
+  "workers": 4,
+  "sha256": {
+    "baseline": "09ad284fa70ffd18deecf805078d05a1c4e4cbdd92b5138583b35ccc28e5bb39",
+    "candidate": "d359cdbf03461886aea2b1dd945607367e7696a240664af0d313cdc94cc2e388",
+    "objelith": "f50b770296d1385e9aa97cf772fea7566a636ff78f7cbac4046a25c56b6cffcf"
+  },
+  "summary": {
+    "baseline": {
+      "ops_s": {
+        "median": 14646.60808983762,
+        "min": 14222.3949441632,
+        "max": 15482.141347124076
+      },
+      "cpu_us_op": {
+        "median": 39.59494823074297,
+        "min": 39.269887236189724,
+        "max": 41.96449158404427
+      },
+      "peak_rss_kib": {
+        "median": 17132.0,
+        "min": 16952.0,
+        "max": 17168.0
+      },
+      "p95_us": {
+        "median": 500,
+        "min": 474,
+        "max": 534
+      },
+      "p99_us": {
+        "median": 1176,
+        "min": 813,
+        "max": 1414
+      }
+    },
+    "candidate": {
+      "ops_s": {
+        "median": 14592.035506167846,
+        "min": 11186.394107363534,
+        "max": 15214.417483597092
+      },
+      "cpu_us_op": {
+        "median": 39.95616238184392,
+        "min": 38.76053870579218,
+        "max": 53.033011560004766
+      },
+      "peak_rss_kib": {
+        "median": 17200.0,
+        "min": 16664.0,
+        "max": 17440.0
+      },
+      "p95_us": {
+        "median": 501,
+        "min": 486,
+        "max": 803
+      },
+      "p99_us": {
+        "median": 1176,
+        "min": 1040,
+        "max": 2567
+      }
+    }
+  },
+  "samples": [
+    {
+      "pair": 1,
+      "tool": "candidate",
+      "ops_s": 14592.035506167846,
+      "successful": 43798,
+      "bytes": 179396608,
+      "failed": 0,
+      "p95_us": 501,
+      "p99_us": 1282,
+      "cpu_us_op": 39.95616238184392,
+      "peak_rss_kib": 16664.0
+    },
+    {
+      "pair": 1,
+      "tool": "baseline",
+      "ops_s": 14450.028882132665,
+      "successful": 43370,
+      "bytes": 177643520,
+      "failed": 0,
+      "p95_us": 522,
+      "p99_us": 1414,
+      "cpu_us_op": 41.96449158404427,
+      "peak_rss_kib": 17168.0
+    },
+    {
+      "pair": 2,
+      "tool": "baseline",
+      "ops_s": 14222.3949441632,
+      "successful": 42673,
+      "bytes": 174788608,
+      "failed": 0,
+      "p95_us": 534,
+      "p99_us": 1401,
+      "cpu_us_op": 41.47821807700419,
+      "peak_rss_kib": 16992.0
+    },
+    {
+      "pair": 2,
+      "tool": "candidate",
+      "ops_s": 11186.394107363534,
+      "successful": 33564,
+      "bytes": 137478144,
+      "failed": 0,
+      "p95_us": 803,
+      "p99_us": 2567,
+      "cpu_us_op": 53.033011560004766,
+      "peak_rss_kib": 17376.0
+    },
+    {
+      "pair": 3,
+      "tool": "candidate",
+      "ops_s": 15214.417483597092,
+      "successful": 45665,
+      "bytes": 187043840,
+      "failed": 0,
+      "p95_us": 486,
+      "p99_us": 1091,
+      "cpu_us_op": 38.76053870579218,
+      "peak_rss_kib": 16704.0
+    },
+    {
+      "pair": 3,
+      "tool": "baseline",
+      "ops_s": 15187.208558764678,
+      "successful": 45582,
+      "bytes": 186703872,
+      "failed": 0,
+      "p95_us": 479,
+      "p99_us": 1119,
+      "cpu_us_op": 39.269887236189724,
+      "peak_rss_kib": 17164.0
+    },
+    {
+      "pair": 4,
+      "tool": "baseline",
+      "ops_s": 14646.60808983762,
+      "successful": 43945,
+      "bytes": 179998720,
+      "failed": 0,
+      "p95_us": 500,
+      "p99_us": 1176,
+      "cpu_us_op": 39.59494823074297,
+      "peak_rss_kib": 17132.0
+    },
+    {
+      "pair": 4,
+      "tool": "candidate",
+      "ops_s": 14431.691529906206,
+      "successful": 43305,
+      "bytes": 177377280,
+      "failed": 0,
+      "p95_us": 516,
+      "p99_us": 1176,
+      "cpu_us_op": 42.02747950583073,
+      "peak_rss_kib": 17440.0
+    },
+    {
+      "pair": 5,
+      "tool": "candidate",
+      "ops_s": 15209.457163098992,
+      "successful": 45649,
+      "bytes": 186978304,
+      "failed": 0,
+      "p95_us": 494,
+      "p99_us": 1040,
+      "cpu_us_op": 39.43131284365484,
+      "peak_rss_kib": 17200.0
+    },
+    {
+      "pair": 5,
+      "tool": "baseline",
+      "ops_s": 15482.141347124076,
+      "successful": 46468,
+      "bytes": 190332928,
+      "failed": 0,
+      "p95_us": 474,
+      "p99_us": 813,
+      "cpu_us_op": 39.38194025996385,
+      "peak_rss_kib": 16952.0
+    }
+  ]
+}

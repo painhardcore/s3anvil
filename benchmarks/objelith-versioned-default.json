@@ -1,0 +1,139 @@
+{
+  "samples": [
+    {
+      "pair": 1,
+      "tool": "candidate",
+      "ops_s": 14012.236768824154,
+      "successful": 42056,
+      "bytes": 172261376,
+      "failed": 0,
+      "p99_us": 1434,
+      "cpu_us_op": 42.56229788852958,
+      "peak_rss_kib": 14336.0
+    },
+    {
+      "pair": 1,
+      "tool": "baseline",
+      "ops_s": 14457.028640177292,
+      "successful": 43395,
+      "bytes": 177745920,
+      "failed": 0,
+      "p99_us": 1402,
+      "cpu_us_op": 42.6316395898145,
+      "peak_rss_kib": 14756.0
+    },
+    {
+      "pair": 2,
+      "tool": "baseline",
+      "ops_s": 14276.389807280664,
+      "successful": 42853,
+      "bytes": 175525888,
+      "failed": 0,
+      "p99_us": 1316,
+      "cpu_us_op": 43.40419573892142,
+      "peak_rss_kib": 14864.0
+    },
+    {
+      "pair": 2,
+      "tool": "candidate",
+      "ops_s": 14610.380173107113,
+      "successful": 43851,
+      "bytes": 179613696,
+      "failed": 0,
+      "p99_us": 1309,
+      "cpu_us_op": 42.644409477548976,
+      "peak_rss_kib": 13968.0
+    },
+    {
+      "pair": 3,
+      "tool": "candidate",
+      "ops_s": 14791.906186382572,
+      "successful": 44397,
+      "bytes": 181850112,
+      "failed": 0,
+      "p99_us": 1455,
+      "cpu_us_op": 40.99376083969637,
+      "peak_rss_kib": 14100.0
+    },
+    {
+      "pair": 3,
+      "tool": "baseline",
+      "ops_s": 14288.92093004974,
+      "successful": 42874,
+      "bytes": 175611904,
+      "failed": 0,
+      "p99_us": 1499,
+      "cpu_us_op": 42.683211270233706,
+      "peak_rss_kib": 14952.0
+    },
+    {
+      "pair": 4,
+      "tool": "baseline",
+      "ops_s": 13734.36607281822,
+      "successful": 41225,
+      "bytes": 168857600,
+      "failed": 0,
+      "p99_us": 1695,
+      "cpu_us_op": 45.36082474226804,
+      "peak_rss_kib": 14752.0
+    },
+    {
+      "pair": 4,
+      "tool": "candidate",
+      "ops_s": 14354.413042896605,
+      "successful": 43071,
+      "bytes": 176418816,
+      "failed": 0,
+      "p99_us": 1248,
+      "cpu_us_op": 43.184509298599984,
+      "peak_rss_kib": 14420.0
+    },
+    {
+      "pair": 5,
+      "tool": "candidate",
+      "ops_s": 13733.101995620918,
+      "successful": 41220,
+      "bytes": 168837120,
+      "failed": 0,
+      "p99_us": 1460,
+      "cpu_us_op": 43.91072295002426,
+      "peak_rss_kib": 13792.0
+    },
+    {
+      "pair": 5,
+      "tool": "baseline",
+      "ops_s": 13812.928465140303,
+      "successful": 41448,
+      "bytes": 169771008,
+      "failed": 0,
+      "p99_us": 1641,
+      "cpu_us_op": 43.910441999613965,
+      "peak_rss_kib": 14688.0
+    }
+  ],
+  "medians": {
+    "baseline": {
+      "ops_s": 14276.389807280664,
+      "cpu_us_op": 43.40419573892142,
+      "peak_rss_kib": 14756.0,
+      "p99_us": 1499
+    },
+    "candidate": {
+      "ops_s": 14354.413042896605,
+      "cpu_us_op": 42.644409477548976,
+      "peak_rss_kib": 14100.0,
+      "p99_us": 1434
+    }
+  },
+  "cpu": 0,
+  "workload": {
+    "command": "bench get RUN --size-only --duration 3 --concurrency 4",
+    "fixture": "One 4 KiB object on one local Objelith endpoint",
+    "samples": "One warm-up and five alternating pairs"
+  },
+  "sha256": {
+    "baseline": "72ac41c37c41787577780c4b296eeef4221c076f5d402ce16223abfc0b0d6bd8",
+    "candidate": "f92cb7f7d41fa196637aafcdbb6159755eaefda777e210d0a21bafe4da4db615"
+  },
+  "build": "cargo build --release --locked --offline -j2"
+}

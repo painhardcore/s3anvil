@@ -1,0 +1,59 @@
+{
+  "seconds": 4.741,
+  "summary": {
+    "tests": 30,
+    "errors": 0,
+    "failures": 30,
+    "skipped": 0,
+    "passed": 0
+  },
+  "selection": null,
+  "marker": "webidentity_test",
+  "web_identity": true,
+  "objelith_binary_sha256": "644dab63c1248c39e02bd4dc8939daf1b0d2c0ce32a4dadc52fe4b5d51e6fefb",
+  "modules": {
+    "test_sts": {
+      "failures": 30
+    }
+  },
+  "failed_cases": [
+    "s3tests/functional/test_sts.py::test_assume_role_with_global_oidc_provider_local_override",
+    "s3tests/functional/test_sts.py::test_assume_role_with_global_oidc_trust_policy_scope",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_for_all_values",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_for_all_values_deny",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_resource_tag",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_resource_tag_copy_obj",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_resource_tag_deny",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_resource_tag_princ_tag",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_role_resource_tag",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_tag_keys_role_policy",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_tag_keys_trust_policy",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_uid_based_non_account_user",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_with_azp",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_with_principal_tag",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_with_request_tag",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_with_sub",
+    "s3tests/functional/test_sts.py::test_assume_role_with_web_identity_wrong_resource_tag_deny",
+    "s3tests/functional/test_sts.py::test_session_policy_bucket_policy_deny",
+    "s3tests/functional/test_sts.py::test_session_policy_bucket_policy_role_arn",
+    "s3tests/functional/test_sts.py::test_session_policy_bucket_policy_session_arn",
+    "s3tests/functional/test_sts.py::test_session_policy_check_different_op_permissions",
+    "s3tests/functional/test_sts.py::test_session_policy_check_on_different_buckets",
+    "s3tests/functional/test_sts.py::test_session_policy_check_on_same_bucket",
+    "s3tests/functional/test_sts.py::test_session_policy_check_put_obj_denial",
+    "s3tests/functional/test_sts.py::test_session_policy_check_with_deny_effect",
+    "s3tests/functional/test_sts.py::test_session_policy_check_with_deny_on_same_op",
+    "s3tests/functional/test_sts.py::test_session_policy_copy_object",
+    "s3tests/functional/test_sts.py::test_session_policy_no_bucket_role_policy",
+    "s3tests/functional/test_sts.py::test_swapping_role_policy_and_session_policy"
+  ],
+  "ceph_revision": "e0be0c4471b4018ca6826baa67f270afcf2aecce",
+  "fixture": "Temporary loopback realm, signed tokens and JWKS, isolated Objelith. Same 30 cases that lacked webidentity configuration in the full a5dae8c run.",
+  "failure_groups": {
+    "CreateOpenIDConnectProvider returned Unknown": 14,
+    "OIDC provider helper returned no ARN": 12,
+    "CreateRole helper returned no role response": 2,
+    "PutBucketTagging rejected repeated tag keys": 2
+  }
+}

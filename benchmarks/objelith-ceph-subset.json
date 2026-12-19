@@ -1,0 +1,23 @@
+{
+  "backend": "Objelith",
+  "suite": "ceph/s3-tests",
+  "revision": "5b3987116eca0b4b8fa57d6b10f3db57bab196b6",
+  "file": "s3tests/functional/test_s3.py",
+  "filter": "ranged_request or get_object_ifmatch or copy_object_ifmatch or put_delete_tags or object_lock_delete_object_with_legal_hold",
+  "passed": 12,
+  "deselected": 826,
+  "cases": [
+    "test_get_object_ifmatch_good",
+    "test_get_object_ifmatch_failed",
+    "test_ranged_request_response_code",
+    "test_ranged_request_skip_leading_bytes_response_code",
+    "test_ranged_request_return_trailing_bytes_response_code",
+    "test_ranged_request_invalid_range",
+    "test_ranged_request_empty_object",
+    "test_put_delete_tags",
+    "test_object_lock_delete_object_with_legal_hold_on",
+    "test_object_lock_delete_object_with_legal_hold_off",
+    "test_copy_object_ifmatch_good",
+    "test_copy_object_ifmatch_failed"
+  ]
+}

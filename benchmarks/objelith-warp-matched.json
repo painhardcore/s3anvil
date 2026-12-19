@@ -1,0 +1,977 @@
+{
+  "machine": {
+    "system": "Linux",
+    "release": "7.0.0-44-generic",
+    "version": "#44-Ubuntu SMP PREEMPT_DYNAMIC Fri Nov  6 02:38:04 UTC 2026",
+    "machine": "x86_64",
+    "processor": ""
+  },
+  "cpu": 0,
+  "nproc": 4,
+  "load_average": [
+    5.04345703125,
+    3.544921875,
+    2.36474609375
+  ],
+  "cpu_model": "AMD EPYC 7543 32-Core Processor",
+  "warp": "warp-v1.8.2 version (dev) - (dev)",
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "objelith": "/root/objelith/target/release/objelith",
+  "binary_bytes": {
+    "anvil": 28108680,
+    "warp": 77316359
+  },
+  "startup_s": {
+    "anvil": 0.004680205001932336,
+    "warp": 0.15863415999774588
+  },
+  "loopback_bytes_s": 1523704084.5849679,
+  "flags": {
+    "get-4KiB": {
+      "warp": [
+        "get",
+        "--obj.size=4KiB",
+        "--objects=1",
+        "--list-existing",
+        "--bucket=get-4kib",
+        "--lookup=path",
+        "--concurrent=4",
+        "--region=us-east-1",
+        "--duration=5s",
+        "--benchdata=sample",
+        "--no-color",
+        "--noclear"
+      ],
+      "anvil": [
+        "bench",
+        "get",
+        "<work>/runs/f804de4b-de8b-466c-8864-30cee794ad8d",
+        "--size-only",
+        "--duration",
+        "5",
+        "--concurrency",
+        "4"
+      ]
+    },
+    "put-4KiB": {
+      "warp": [
+        "put",
+        "--obj.size=4KiB",
+        "--bucket=put-4kib",
+        "--lookup=path",
+        "--concurrent=4",
+        "--region=us-east-1",
+        "--duration=5s",
+        "--benchdata=sample",
+        "--no-color",
+        "--noclear"
+      ],
+      "anvil": [
+        "bench",
+        "put",
+        "--objects",
+        "6000",
+        "--size",
+        "4096",
+        "--endpoint",
+        "<endpoint>",
+        "--bucket",
+        "put-4kib-anvil",
+        "--output",
+        "<work>/runs",
+        "--concurrency",
+        "4"
+      ]
+    },
+    "mixed-1MiB": {
+      "warp": [
+        "mixed",
+        "--obj.size=1MiB",
+        "--objects=16",
+        "--get-distrib=9",
+        "--put-distrib=1",
+        "--stat-distrib=0",
+        "--delete-distrib=0",
+        "--bucket=mixed-1mib",
+        "--lookup=path",
+        "--concurrent=4",
+        "--region=us-east-1",
+        "--duration=5s",
+        "--benchdata=sample",
+        "--no-color",
+        "--noclear"
+      ],
+      "anvil": [
+        "bench",
+        "mixed",
+        "<work>/runs/b3f2ddc3-f076-498d-b9b0-9915a445ae10",
+        "--size-only",
+        "--duration",
+        "5",
+        "--concurrency",
+        "4"
+      ]
+    },
+    "multipart-64MiB": {
+      "warp": [
+        "multipart-put",
+        "--parts=8",
+        "--part.size=8MiB",
+        "--part.concurrent=1",
+        "--bucket=multipart-64mib",
+        "--lookup=path",
+        "--concurrent=4",
+        "--region=us-east-1",
+        "--duration=5s",
+        "--benchdata=sample",
+        "--no-color",
+        "--noclear"
+      ],
+      "anvil": [
+        "bench",
+        "multipart-put",
+        "--objects",
+        "8",
+        "--size",
+        "67108864",
+        "--endpoint",
+        "<endpoint>",
+        "--bucket",
+        "multipart-64mib-anvil",
+        "--output",
+        "<work>/runs",
+        "--concurrency",
+        "4"
+      ]
+    }
+  },
+  "fidelity": "client pinned to one CPU, 4 workers, signed HTTP with SHA-256 payloads, length-only reads, aggregate stats",
+  "summary": {
+    "get-4KiB": {
+      "anvil": {
+        "ops_s": {
+          "median": 14191.110912710208,
+          "min": 13904.405354772345,
+          "max": 15170.42942442887
+        },
+        "cpu_us_per_op": {
+          "median": 43.30903686929445,
+          "min": 40.46235156116141,
+          "max": 44.72953731536481
+        },
+        "peak_rss_kib": {
+          "median": 14880,
+          "min": 14736,
+          "max": 15008
+        },
+        "p99_ms": {
+          "median": 1.348,
+          "min": 1.092,
+          "max": 1.371
+        }
+      },
+      "warp": {
+        "ops_s": {
+          "median": 5662.686746265075,
+          "min": 5382.016568082369,
+          "max": 6026.47915398527
+        },
+        "cpu_us_per_op": {
+          "median": 174.11881048244683,
+          "min": 172.01333019153734,
+          "max": 185.15839722262405
+        },
+        "peak_rss_kib": {
+          "median": 155940,
+          "min": 152516,
+          "max": 174504
+        },
+        "p99_ms": {
+          "median": 2.873542,
+          "min": 2.739643,
+          "max": 3.050101
+        }
+      },
+      "anvil_vs_warp": {
+        "throughput": 2.5060738035827614,
+        "cpu_per_op": 0.24873267138279984,
+        "peak_rss": 0.0954213158907272
+      }
+    },
+    "put-4KiB": {
+      "anvil": {
+        "ops_s": {
+          "median": 1468.816743660139,
+          "min": 1203.5981728659985,
+          "max": 1722.070973286717
+        },
+        "cpu_us_per_op": {
+          "median": 90.0,
+          "min": 81.66666666666667,
+          "max": 125.0
+        },
+        "peak_rss_kib": {
+          "median": 14612,
+          "min": 14376,
+          "max": 14848
+        },
+        "p99_ms": {
+          "median": 11.895,
+          "min": 8.263,
+          "max": 13.647
+        }
+      },
+      "warp": {
+        "ops_s": {
+          "median": 1206.2800932797963,
+          "min": 1125.4226333929773,
+          "max": 1229.5171305454012
+        },
+        "cpu_us_per_op": {
+          "median": 426.9995073082608,
+          "min": 401.7566688353936,
+          "max": 434.7826086956522
+        },
+        "peak_rss_kib": {
+          "median": 90948,
+          "min": 89232,
+          "max": 93940
+        },
+        "p99_ms": {
+          "median": 14.500979,
+          "min": 12.32678,
+          "max": 15.169783
+        }
+      },
+      "anvil_vs_warp": {
+        "throughput": 1.2176415343691223,
+        "cpu_per_op": 0.21077307692307692,
+        "peak_rss": 0.16066323613493425
+      }
+    },
+    "mixed-1MiB": {
+      "anvil": {
+        "ops_s": {
+          "median": 1231.1296742984111,
+          "min": 1084.950568779287,
+          "max": 1310.9494012997197
+        },
+        "cpu_us_per_op": {
+          "median": 357.14285714285717,
+          "min": 335.41967581447597,
+          "max": 377.8105418356063
+        },
+        "peak_rss_kib": {
+          "median": 19876,
+          "min": 19660,
+          "max": 20072
+        },
+        "p99_ms": {
+          "median": 23.967,
+          "min": 22.863,
+          "max": 29.391
+        }
+      },
+      "warp": {
+        "ops_s": {
+          "median": 799.7264935392096,
+          "min": 746.5035122230959,
+          "max": 860.6532497947212
+        },
+        "cpu_us_per_op": {
+          "median": 915.4175588865096,
+          "min": 900.2320185614849,
+          "max": 1006.6090493136757
+        },
+        "peak_rss_kib": {
+          "median": 89224,
+          "min": 84768,
+          "max": 92904
+        },
+        "p99_ms": {
+          "median": 22.285153,
+          "min": 9.832014,
+          "max": 25.363953
+        }
+      },
+      "anvil_vs_warp": {
+        "throughput": 1.5394384008087765,
+        "cpu_per_op": 0.3901420217209691,
+        "peak_rss": 0.22276517528915987
+      }
+    },
+    "multipart-64MiB": {
+      "anvil": {
+        "ops_s": {
+          "median": 5.601756532712801,
+          "min": 5.037717228311129,
+          "max": 6.1822408579724994
+        },
+        "cpu_us_per_op": {
+          "median": 97500.0,
+          "min": 90000.0,
+          "max": 103750.0
+        },
+        "peak_rss_kib": {
+          "median": 48412,
+          "min": 48352,
+          "max": 48600
+        },
+        "p99_ms": {
+          "median": 822.271,
+          "min": 685.567,
+          "max": 881.151
+        }
+      },
+      "warp": {
+        "ops_s": {
+          "median": 6.001181032427182,
+          "min": 5.581340462565551,
+          "max": 6.774901699165272
+        },
+        "cpu_us_per_op": {
+          "median": 133939.39393939395,
+          "min": 130294.11764705883,
+          "max": 142500.0
+        },
+        "peak_rss_kib": {
+          "median": 81080,
+          "min": 77892,
+          "max": 81968
+        },
+        "p99_ms": {
+          "median": 128.279123,
+          "min": 111.520136,
+          "max": 138.309527
+        }
+      },
+      "anvil_vs_warp": {
+        "throughput": 0.9334423511711938,
+        "cpu_per_op": 0.7279411764705882,
+        "peak_rss": 0.597089294523927
+      }
+    }
+  },
+  "samples": [
+    {
+      "workload": "get-4KiB",
+      "tool": "anvil",
+      "pair": 1,
+      "process_cpu_seconds": 3.1399999999999997,
+      "cpu_us_per_op": 44.25028184892897,
+      "peak_rss_kib": 14864,
+      "successful": 70960,
+      "errors": 0,
+      "ops_s": 14191.110912710208,
+      "bytes": 290652160,
+      "p95_ms": 0.57,
+      "p99_ms": 1.371,
+      "latency_op": "all"
+    },
+    {
+      "workload": "get-4KiB",
+      "tool": "warp",
+      "pair": 1,
+      "process_cpu_seconds": 4.89,
+      "cpu_us_per_op": 181.7303404192062,
+      "peak_rss_kib": 152656,
+      "successful": 26908,
+      "errors": 0,
+      "ops_s": 5382.016568082369,
+      "bytes": 110215168,
+      "recorded_warp_requests": 26908,
+      "p95_ms": null,
+      "p99_ms": 2.873542,
+      "latency_op": "GET"
+    },
+    {
+      "workload": "get-4KiB",
+      "tool": "warp",
+      "pair": 2,
+      "process_cpu_seconds": 4.93,
+      "cpu_us_per_op": 174.11881048244683,
+      "peak_rss_kib": 152516,
+      "successful": 28314,
+      "errors": 0,
+      "ops_s": 5662.686746265075,
+      "bytes": 115974144,
+      "recorded_warp_requests": 28314,
+      "p95_ms": null,
+      "p99_ms": 2.927131,
+      "latency_op": "GET"
+    },
+    {
+      "workload": "get-4KiB",
+      "tool": "anvil",
+      "pair": 2,
+      "process_cpu_seconds": 3.07,
+      "cpu_us_per_op": 40.46235156116141,
+      "peak_rss_kib": 15008,
+      "successful": 75873,
+      "errors": 0,
+      "ops_s": 15170.42942442887,
+      "bytes": 310775808,
+      "p95_ms": 0.512,
+      "p99_ms": 1.168,
+      "latency_op": "all"
+    },
+    {
+      "workload": "get-4KiB",
+      "tool": "anvil",
+      "pair": 3,
+      "process_cpu_seconds": 3.06,
+      "cpu_us_per_op": 41.29777585834593,
+      "peak_rss_kib": 14880,
+      "successful": 74096,
+      "errors": 0,
+      "ops_s": 14818.024895062561,
+      "bytes": 303497216,
+      "p95_ms": 0.52,
+      "p99_ms": 1.092,
+      "latency_op": "all"
+    },
+    {
+      "workload": "get-4KiB",
+      "tool": "warp",
+      "pair": 3,
+      "process_cpu_seconds": 5.22,
+      "cpu_us_per_op": 173.20901217772175,
+      "peak_rss_kib": 167556,
+      "successful": 30137,
+      "errors": 0,
+      "ops_s": 6026.47915398527,
+      "bytes": 123441152,
+      "recorded_warp_requests": 30137,
+      "p95_ms": null,
+      "p99_ms": 2.739643,
+      "latency_op": "GET"
+    },
+    {
+      "workload": "get-4KiB",
+      "tool": "warp",
+      "pair": 4,
+      "process_cpu_seconds": 5.11,
+      "cpu_us_per_op": 172.01333019153734,
+      "peak_rss_kib": 174504,
+      "successful": 29707,
+      "errors": 0,
+      "ops_s": 5941.445154983177,
+      "bytes": 121679872,
+      "recorded_warp_requests": 29707,
+      "p95_ms": null,
+      "p99_ms": 2.812142,
+      "latency_op": "GET"
+    },
+    {
+      "workload": "get-4KiB",
+      "tool": "anvil",
+      "pair": 4,
+      "process_cpu_seconds": 3.11,
+      "cpu_us_per_op": 44.72953731536481,
+      "peak_rss_kib": 14960,
+      "successful": 69529,
+      "errors": 0,
+      "ops_s": 13904.405354772345,
+      "bytes": 284790784,
+      "p95_ms": 0.554,
+      "p99_ms": 1.348,
+      "latency_op": "all"
+    },
+    {
+      "workload": "get-4KiB",
+      "tool": "anvil",
+      "pair": 5,
+      "process_cpu_seconds": 3.0599999999999996,
+      "cpu_us_per_op": 43.30903686929445,
+      "peak_rss_kib": 14736,
+      "successful": 70655,
+      "errors": 0,
+      "ops_s": 14126.936519503368,
+      "bytes": 289402880,
+      "p95_ms": 0.567,
+      "p99_ms": 1.349,
+      "latency_op": "all"
+    },
+    {
+      "workload": "get-4KiB",
+      "tool": "warp",
+      "pair": 5,
+      "process_cpu_seconds": 5.12,
+      "cpu_us_per_op": 185.15839722262405,
+      "peak_rss_kib": 155940,
+      "successful": 27652,
+      "errors": 0,
+      "ops_s": 5532.570980852886,
+      "bytes": 113262592,
+      "recorded_warp_requests": 27652,
+      "p95_ms": null,
+      "p99_ms": 3.050101,
+      "latency_op": "GET"
+    },
+    {
+      "workload": "put-4KiB",
+      "tool": "anvil",
+      "pair": 1,
+      "process_cpu_seconds": 0.53,
+      "cpu_us_per_op": 88.33333333333333,
+      "peak_rss_kib": 14664,
+      "successful": 6000,
+      "errors": 0,
+      "ops_s": 1722.070973286717,
+      "bytes": 24576000,
+      "p95_ms": 4.151,
+      "p99_ms": 11.895,
+      "latency_op": "all"
+    },
+    {
+      "workload": "put-4KiB",
+      "tool": "warp",
+      "pair": 1,
+      "process_cpu_seconds": 2.47,
+      "cpu_us_per_op": 401.7566688353936,
+      "peak_rss_kib": 90748,
+      "successful": 6148,
+      "errors": 0,
+      "ops_s": 1229.5171305454012,
+      "bytes": 25182208,
+      "recorded_warp_requests": 6148,
+      "p95_ms": null,
+      "p99_ms": 15.169783,
+      "latency_op": "PUT"
+    },
+    {
+      "workload": "put-4KiB",
+      "tool": "warp",
+      "pair": 2,
+      "process_cpu_seconds": 2.6,
+      "cpu_us_per_op": 426.9995073082608,
+      "peak_rss_kib": 93940,
+      "successful": 6089,
+      "errors": 0,
+      "ops_s": 1217.634401721366,
+      "bytes": 24940544,
+      "recorded_warp_requests": 6089,
+      "p95_ms": null,
+      "p99_ms": 14.500979,
+      "latency_op": "PUT"
+    },
+    {
+      "workload": "put-4KiB",
+      "tool": "anvil",
+      "pair": 2,
+      "process_cpu_seconds": 0.75,
+      "cpu_us_per_op": 125.0,
+      "peak_rss_kib": 14848,
+      "successful": 6000,
+      "errors": 0,
+      "ops_s": 1468.816743660139,
+      "bytes": 24576000,
+      "p95_ms": 4.751,
+      "p99_ms": 12.775,
+      "latency_op": "all"
+    },
+    {
+      "workload": "put-4KiB",
+      "tool": "anvil",
+      "pair": 3,
+      "process_cpu_seconds": 0.54,
+      "cpu_us_per_op": 90.0,
+      "peak_rss_kib": 14612,
+      "successful": 6000,
+      "errors": 0,
+      "ops_s": 1444.54018854139,
+      "bytes": 24576000,
+      "p95_ms": 5.327,
+      "p99_ms": 9.471,
+      "latency_op": "all"
+    },
+    {
+      "workload": "put-4KiB",
+      "tool": "warp",
+      "pair": 3,
+      "process_cpu_seconds": 2.59,
+      "cpu_us_per_op": 429.23433874709974,
+      "peak_rss_kib": 89232,
+      "successful": 6034,
+      "errors": 0,
+      "ops_s": 1206.2800932797963,
+      "bytes": 24715264,
+      "recorded_warp_requests": 6034,
+      "p95_ms": null,
+      "p99_ms": 13.762356,
+      "latency_op": "PUT"
+    },
+    {
+      "workload": "put-4KiB",
+      "tool": "warp",
+      "pair": 4,
+      "process_cpu_seconds": 2.47,
+      "cpu_us_per_op": 434.7826086956522,
+      "peak_rss_kib": 91584,
+      "successful": 5681,
+      "errors": 0,
+      "ops_s": 1136.209771404034,
+      "bytes": 23269376,
+      "recorded_warp_requests": 5681,
+      "p95_ms": null,
+      "p99_ms": 12.32678,
+      "latency_op": "PUT"
+    },
+    {
+      "workload": "put-4KiB",
+      "tool": "anvil",
+      "pair": 4,
+      "process_cpu_seconds": 0.49,
+      "cpu_us_per_op": 81.66666666666667,
+      "peak_rss_kib": 14564,
+      "successful": 6000,
+      "errors": 0,
+      "ops_s": 1591.2009477211939,
+      "bytes": 24576000,
+      "p95_ms": 5.931,
+      "p99_ms": 8.263,
+      "latency_op": "all"
+    },
+    {
+      "workload": "put-4KiB",
+      "tool": "anvil",
+      "pair": 5,
+      "process_cpu_seconds": 0.55,
+      "cpu_us_per_op": 91.66666666666667,
+      "peak_rss_kib": 14376,
+      "successful": 6000,
+      "errors": 0,
+      "ops_s": 1203.5981728659985,
+      "bytes": 24576000,
+      "p95_ms": 7.035,
+      "p99_ms": 13.647,
+      "latency_op": "all"
+    },
+    {
+      "workload": "put-4KiB",
+      "tool": "warp",
+      "pair": 5,
+      "process_cpu_seconds": 2.31,
+      "cpu_us_per_op": 410.44776119402985,
+      "peak_rss_kib": 90948,
+      "successful": 5628,
+      "errors": 0,
+      "ops_s": 1125.4226333929773,
+      "bytes": 23052288,
+      "recorded_warp_requests": 5628,
+      "p95_ms": null,
+      "p99_ms": 15.164463,
+      "latency_op": "PUT"
+    },
+    {
+      "workload": "mixed-1MiB",
+      "tool": "anvil",
+      "pair": 1,
+      "process_cpu_seconds": 2.05,
+      "cpu_us_per_op": 377.8105418356063,
+      "peak_rss_kib": 20072,
+      "successful": 5426,
+      "errors": 0,
+      "ops_s": 1084.950568779287,
+      "bytes": 5689573376,
+      "p95_ms": 14.999,
+      "p99_ms": 29.391,
+      "latency_op": "all"
+    },
+    {
+      "workload": "mixed-1MiB",
+      "tool": "warp",
+      "pair": 1,
+      "process_cpu_seconds": 3.42,
+      "cpu_us_per_op": 915.4175588865096,
+      "peak_rss_kib": 84768,
+      "successful": 3736,
+      "errors": 0,
+      "ops_s": 746.5035122230959,
+      "bytes": 3917479936,
+      "recorded_warp_requests": 3736,
+      "p95_ms": null,
+      "p99_ms": 25.363953,
+      "latency_op": "GET"
+    },
+    {
+      "workload": "mixed-1MiB",
+      "tool": "warp",
+      "pair": 2,
+      "process_cpu_seconds": 3.8,
+      "cpu_us_per_op": 939.6636993076162,
+      "peak_rss_kib": 88584,
+      "successful": 4044,
+      "errors": 0,
+      "ops_s": 800.2848095692216,
+      "bytes": 4240441344,
+      "recorded_warp_requests": 4044,
+      "p95_ms": null,
+      "p99_ms": 22.285153,
+      "latency_op": "GET"
+    },
+    {
+      "workload": "mixed-1MiB",
+      "tool": "anvil",
+      "pair": 2,
+      "process_cpu_seconds": 2.09,
+      "cpu_us_per_op": 335.41967581447597,
+      "peak_rss_kib": 19660,
+      "successful": 6231,
+      "errors": 0,
+      "ops_s": 1243.7199728740343,
+      "bytes": 6533677056,
+      "p95_ms": 14.903,
+      "p99_ms": 25.407,
+      "latency_op": "all"
+    },
+    {
+      "workload": "mixed-1MiB",
+      "tool": "anvil",
+      "pair": 3,
+      "process_cpu_seconds": 2.2,
+      "cpu_us_per_op": 357.14285714285717,
+      "peak_rss_kib": 19672,
+      "successful": 6160,
+      "errors": 0,
+      "ops_s": 1231.1296742984111,
+      "bytes": 6459228160,
+      "p95_ms": 14.503,
+      "p99_ms": 23.967,
+      "latency_op": "all"
+    },
+    {
+      "workload": "mixed-1MiB",
+      "tool": "warp",
+      "pair": 3,
+      "process_cpu_seconds": 3.96,
+      "cpu_us_per_op": 1006.6090493136757,
+      "peak_rss_kib": 92712,
+      "successful": 3934,
+      "errors": 0,
+      "ops_s": 782.8601778688571,
+      "bytes": 4125097984,
+      "recorded_warp_requests": 3934,
+      "p95_ms": null,
+      "p99_ms": 11.28276,
+      "latency_op": "GET"
+    },
+    {
+      "workload": "mixed-1MiB",
+      "tool": "warp",
+      "pair": 4,
+      "process_cpu_seconds": 3.88,
+      "cpu_us_per_op": 900.2320185614849,
+      "peak_rss_kib": 89224,
+      "successful": 4310,
+      "errors": 0,
+      "ops_s": 860.6532497947212,
+      "bytes": 4519362560,
+      "recorded_warp_requests": 4310,
+      "p95_ms": null,
+      "p99_ms": 9.832014,
+      "latency_op": "GET"
+    },
+    {
+      "workload": "mixed-1MiB",
+      "tool": "anvil",
+      "pair": 4,
+      "process_cpu_seconds": 2.27,
+      "cpu_us_per_op": 345.3521983873422,
+      "peak_rss_kib": 19932,
+      "successful": 6573,
+      "errors": 0,
+      "ops_s": 1310.9494012997197,
+      "bytes": 6892290048,
+      "p95_ms": 13.911,
+      "p99_ms": 22.863,
+      "latency_op": "all"
+    },
+    {
+      "workload": "mixed-1MiB",
+      "tool": "anvil",
+      "pair": 5,
+      "process_cpu_seconds": 2.2600000000000002,
+      "cpu_us_per_op": 371.2220762155059,
+      "peak_rss_kib": 19876,
+      "successful": 6088,
+      "errors": 0,
+      "ops_s": 1216.6622261992713,
+      "bytes": 6383730688,
+      "p95_ms": 15.007,
+      "p99_ms": 23.103,
+      "latency_op": "all"
+    },
+    {
+      "workload": "mixed-1MiB",
+      "tool": "warp",
+      "pair": 5,
+      "process_cpu_seconds": 3.61,
+      "cpu_us_per_op": 902.5,
+      "peak_rss_kib": 92904,
+      "successful": 4000,
+      "errors": 0,
+      "ops_s": 799.7264935392096,
+      "bytes": 4194304000,
+      "recorded_warp_requests": 4000,
+      "p95_ms": null,
+      "p99_ms": 22.471912,
+      "latency_op": "GET"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "anvil",
+      "pair": 1,
+      "process_cpu_seconds": 0.83,
+      "cpu_us_per_op": 103750.0,
+      "peak_rss_kib": 48412,
+      "successful": 8,
+      "errors": 0,
+      "ops_s": 5.037717228311129,
+      "bytes": 536870912,
+      "p95_ms": 881.151,
+      "p99_ms": 881.151,
+      "latency_op": "all"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "warp",
+      "pair": 1,
+      "process_cpu_seconds": 4.43,
+      "cpu_us_per_op": 130294.11764705883,
+      "peak_rss_kib": 81200,
+      "successful": 34,
+      "errors": 0,
+      "ops_s": 6.774901699165272,
+      "bytes": 2281701376,
+      "recorded_warp_requests": 291,
+      "p95_ms": null,
+      "p99_ms": 119.048352,
+      "latency_op": "PUTPART"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "warp",
+      "pair": 2,
+      "process_cpu_seconds": 4.42,
+      "cpu_us_per_op": 133939.39393939395,
+      "peak_rss_kib": 77892,
+      "successful": 33,
+      "errors": 0,
+      "ops_s": 6.583461029202438,
+      "bytes": 2214592512,
+      "recorded_warp_requests": 286,
+      "p95_ms": null,
+      "p99_ms": 111.520136,
+      "latency_op": "PUTPART"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "anvil",
+      "pair": 2,
+      "process_cpu_seconds": 0.78,
+      "cpu_us_per_op": 97500.0,
+      "peak_rss_kib": 48384,
+      "successful": 8,
+      "errors": 0,
+      "ops_s": 5.601756532712801,
+      "bytes": 536870912,
+      "p95_ms": 880.127,
+      "p99_ms": 880.127,
+      "latency_op": "all"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "anvil",
+      "pair": 3,
+      "process_cpu_seconds": 0.79,
+      "cpu_us_per_op": 98750.0,
+      "peak_rss_kib": 48600,
+      "successful": 8,
+      "errors": 0,
+      "ops_s": 6.1822408579724994,
+      "bytes": 536870912,
+      "p95_ms": 685.567,
+      "p99_ms": 685.567,
+      "latency_op": "all"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "warp",
+      "pair": 3,
+      "process_cpu_seconds": 3.9299999999999997,
+      "cpu_us_per_op": 135517.24137931032,
+      "peak_rss_kib": 81968,
+      "successful": 29,
+      "errors": 0,
+      "ops_s": 5.762004191957395,
+      "bytes": 1946157056,
+      "recorded_warp_requests": 251,
+      "p95_ms": null,
+      "p99_ms": 128.279123,
+      "latency_op": "PUTPART"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "warp",
+      "pair": 4,
+      "process_cpu_seconds": 3.99,
+      "cpu_us_per_op": 142500.0,
+      "peak_rss_kib": 81080,
+      "successful": 28,
+      "errors": 0,
+      "ops_s": 5.581340462565551,
+      "bytes": 1879048192,
+      "recorded_warp_requests": 254,
+      "p95_ms": null,
+      "p99_ms": 137.089417,
+      "latency_op": "PUTPART"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "anvil",
+      "pair": 4,
+      "process_cpu_seconds": 0.72,
+      "cpu_us_per_op": 90000.0,
+      "peak_rss_kib": 48352,
+      "successful": 8,
+      "errors": 0,
+      "ops_s": 5.405723313071435,
+      "bytes": 536870912,
+      "p95_ms": 822.271,
+      "p99_ms": 822.271,
+      "latency_op": "all"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "anvil",
+      "pair": 5,
+      "process_cpu_seconds": 0.76,
+      "cpu_us_per_op": 95000.0,
+      "peak_rss_kib": 48592,
+      "successful": 8,
+      "errors": 0,
+      "ops_s": 5.803565704675209,
+      "bytes": 536870912,
+      "p95_ms": 798.719,
+      "p99_ms": 798.719,
+      "latency_op": "all"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "warp",
+      "pair": 5,
+      "process_cpu_seconds": 3.93,
+      "cpu_us_per_op": 131000.0,
+      "peak_rss_kib": 78132,
+      "successful": 30,
+      "errors": 0,
+      "ops_s": 6.001181032427182,
+      "bytes": 2013265920,
+      "recorded_warp_requests": 250,
+      "p95_ms": null,
+      "p99_ms": 138.309527,
+      "latency_op": "PUTPART"
+    }
+  ]
+}

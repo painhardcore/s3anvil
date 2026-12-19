@@ -1,0 +1,42 @@
+{
+  "openssl": "OpenSSL 3.5.5 27 Jan 2026 (Library: OpenSSL 3.5.5 27 Jan 2026)",
+  "command": [
+    "taskset",
+    "-c",
+    "0",
+    "openssl",
+    "speed",
+    "-mr",
+    "-seconds",
+    "3",
+    "-bytes",
+    "8388608",
+    "sha256"
+  ],
+  "samples_bytes_s": [
+    1632682093.96,
+    1638312032.21,
+    1621422217.45,
+    1630027173.24,
+    1604777182.61
+  ],
+  "median_bytes_s": 1630027173.24,
+  "cpu_model": "AMD EPYC 7543 32-Core Processor",
+  "object_bytes": 67108864,
+  "warp_cpu_us_per_object": 125937.50000000001,
+  "target_cpu_us_per_object": 12593.750000000002,
+  "hash_only_median_us_per_object": 41170.3958692958,
+  "profile": {
+    "event": "cycles:u",
+    "frequency_hz": 499,
+    "workload_bytes": 1073741824,
+    "buffered": {
+      "cycles_approx": 3332364660,
+      "sha256_compress_percent": 64.59
+    },
+    "streamed": {
+      "cycles_approx": 4020168779,
+      "sha256_compress_percent": 55.78
+    }
+  }
+}

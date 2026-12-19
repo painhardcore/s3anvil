@@ -1,0 +1,99 @@
+{
+  "machine": {
+    "system": "Linux",
+    "release": "7.0.0-38-generic",
+    "version": "#38-Ubuntu SMP PREEMPT_DYNAMIC Fri Sep  4 09:10:14 UTC 2026",
+    "machine": "x86_64",
+    "processor": ""
+  },
+  "cpu": 0,
+  "warp": "v1.8.2 module, go1.27.1, go build",
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "objelith": "sibling release binary; checkout 09325d95629999c3723341a0f5d45f814f872296",
+  "workload": "single hot key, 4096 bytes, 4 workers, signed HTTP, length verification, aggregate stats",
+  "samples": [
+    {
+      "tool": "anvil",
+      "pair": 1,
+      "successful": 16000,
+      "ops_s": 4634.000672217406,
+      "process_cpu_seconds": 2.94,
+      "peak_rss_kib": 13508
+    },
+    {
+      "tool": "warp",
+      "pair": 1,
+      "successful": 16572,
+      "ops_s": 5524.804779896272,
+      "process_cpu_seconds": 2.9699999999999998,
+      "peak_rss_kib": 117064
+    },
+    {
+      "tool": "warp",
+      "pair": 2,
+      "successful": 18490,
+      "ops_s": 6163.758632678989,
+      "process_cpu_seconds": 3.16,
+      "peak_rss_kib": 133580
+    },
+    {
+      "tool": "anvil",
+      "pair": 2,
+      "successful": 16000,
+      "ops_s": 4825.414813700718,
+      "process_cpu_seconds": 3.08,
+      "peak_rss_kib": 13664
+    },
+    {
+      "tool": "anvil",
+      "pair": 3,
+      "successful": 16000,
+      "ops_s": 5074.291419413043,
+      "process_cpu_seconds": 2.9200000000000004,
+      "peak_rss_kib": 13760
+    },
+    {
+      "tool": "warp",
+      "pair": 3,
+      "successful": 16978,
+      "ops_s": 5662.3778051332265,
+      "process_cpu_seconds": 2.9099999999999997,
+      "peak_rss_kib": 120624
+    },
+    {
+      "tool": "warp",
+      "pair": 4,
+      "successful": 16850,
+      "ops_s": 5617.900732194173,
+      "process_cpu_seconds": 2.89,
+      "peak_rss_kib": 133872
+    },
+    {
+      "tool": "anvil",
+      "pair": 4,
+      "successful": 16000,
+      "ops_s": 3506.5596221343976,
+      "process_cpu_seconds": 2.98,
+      "peak_rss_kib": 13992
+    },
+    {
+      "tool": "anvil",
+      "pair": 5,
+      "successful": 16000,
+      "ops_s": 4308.709651379981,
+      "process_cpu_seconds": 3.06,
+      "peak_rss_kib": 13312
+    },
+    {
+      "tool": "warp",
+      "pair": 5,
+      "successful": 19076,
+      "ops_s": 6360.150701830427,
+      "process_cpu_seconds": 3.1999999999999997,
+      "peak_rss_kib": 124652
+    }
+  ],
+  "processor": "AMD EPYC 7543",
+  "profile": "Cargo release; client pinned to one logical CPU; server on the same host",
+  "scope": "initial baseline before trace and size-distribution support"
+}

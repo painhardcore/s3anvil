@@ -1,0 +1,50 @@
+[package]
+name = "s3anvil"
+version = "1.0.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[dependencies]
+aws-smithy-http-client = { version = "1", features = ["rustls-aws-lc"] }
+aws-config = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client", "credentials-process"] }
+aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client", "rustls"] }
+aws-runtime = "1"
+aws-smithy-checksums = "0.65"
+aws-smithy-runtime-api = "1"
+aws-smithy-types = "1"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "time"] }
+uuid = { version = "1", features = ["v4"] }
+anyhow = "1"
+hdrhistogram = "7"
+csv = "1"
+zstd = "0.13"
+chrono = { version = "0.4", features = ["serde"] }
+url = "2"
+fastrand = "=2.5.0"
+bytes = "1"
+hyper = { version = "1", features = ["client", "server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body = "1"
+http-body-util = "0.1"
+sha1 = "0.11"
+sha2 = "0.11"
+hmac = "0.13"
+md-5 = "0.11"
+xxhash-rust = { version = "0.8", features = ["xxh3", "xxh64"] }
+rustls = "0.23"
+rustls-native-certs = "0.8"
+tokio-rustls = { version = "0.26", default-features = false }
+tempfile = "3"
+zip = { version = "9.9", default-features = false }
+tar = { version = "0.4.46", default-features = false }
+base64 = "0.22"
+apache-avro = { version = "0.21", default-features = false }
+parquet = { version = "57", default-features = false }
+roxmltree = "0.21"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+multer = "3"
+nix = { version = "0.32", features = ["signal"] }

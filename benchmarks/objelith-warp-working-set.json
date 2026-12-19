@@ -1,0 +1,266 @@
+{
+  "machine": {
+    "system": "Linux",
+    "release": "7.0.0-44-generic",
+    "version": "#44-Ubuntu SMP PREEMPT_DYNAMIC Fri Nov  6 02:38:04 UTC 2026",
+    "machine": "x86_64",
+    "processor": ""
+  },
+  "cpu": 0,
+  "server_cpus": "1,2,3",
+  "nproc": 4,
+  "load_average": [
+    0.7470703125,
+    0.85302734375,
+    0.54296875
+  ],
+  "cpu_model": "AMD EPYC 7543 32-Core Processor",
+  "warp_feature_reference": "32cbf589232895b10a3ba3d5113898efcea6f17d",
+  "warp": "warp-v1.8.2 version (dev) - (dev)",
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "objelith": "/root/s3anvil/target/verified-objelith-a5dae8c/objelith",
+  "binary_bytes": {
+    "anvil": 36045464,
+    "warp": 77316359
+  },
+  "sha256": {
+    "anvil": "63754b867a945b799e4be6b170388cdd378da84a49a0e9bb115270e8d39c2e18",
+    "warp": "58929d0f34cf4fb29bd40386aa40389ea3bff378a2b5b8a0cebd4711cadd9db7",
+    "objelith": "644dab63c1248c39e02bd4dc8939daf1b0d2c0ce32a4dadc52fe4b5d51e6fefb"
+  },
+  "startup_s": {
+    "anvil": 0.006328360002953559,
+    "warp": 0.15985875300248154
+  },
+  "loopback_bytes_s": 1492678399.7385764,
+  "flags": {
+    "get-4KiB": {
+      "anvil": [
+        "bench",
+        "get",
+        "<run>",
+        "--key-order",
+        "shuffled",
+        "--duration",
+        "1",
+        "--concurrency",
+        "4"
+      ],
+      "warp": [
+        "get",
+        "--obj.size=4KiB",
+        "--objects=64",
+        "--list-existing",
+        "--bucket=get-4kib",
+        "--lookup=path",
+        "--concurrent=4",
+        "--region=us-east-1",
+        "--duration=1s",
+        "--benchdata=sample",
+        "--no-color",
+        "--noclear"
+      ]
+    }
+  },
+  "settings": {
+    "get-4KiB": {
+      "anvil": {
+        "workload": "get-4KiB",
+        "size": 4096,
+        "initial_objects": 64,
+        "key_lifecycle": "working-set",
+        "operations": {
+          "GET": 1
+        },
+        "unit": "request",
+        "part_size": null,
+        "part_concurrency": null,
+        "verification": "seeded payload",
+        "signing": "SigV4",
+        "checksum": null,
+        "tls": false,
+        "payload": "pseudorandom",
+        "concurrency": 4,
+        "rate": "closed-loop",
+        "duration_s": 1,
+        "warmup_s": 1,
+        "window": "measured",
+        "size_distribution": "fixed",
+        "retry_override": null,
+        "selection": "shuffled"
+      },
+      "warp": {
+        "workload": "get-4KiB",
+        "size": 4096,
+        "initial_objects": 64,
+        "key_lifecycle": "working-set",
+        "operations": {
+          "GET": 1
+        },
+        "unit": "request",
+        "part_size": null,
+        "part_concurrency": null,
+        "verification": "length",
+        "signing": "SigV4",
+        "checksum": null,
+        "tls": false,
+        "payload": "pseudorandom",
+        "concurrency": 4,
+        "rate": "closed-loop",
+        "duration_s": 1,
+        "warmup_s": 1,
+        "window": "measured",
+        "size_distribution": "fixed",
+        "retry_override": null,
+        "selection": "Warp existing objects"
+      }
+    }
+  },
+  "build": {
+    "anvil_path": "/root/s3anvil/target/plan-bench/release8",
+    "profile": null,
+    "command": null,
+    "features": null,
+    "allocator": null,
+    "workspace_lock_sha256": "eebf272f961994b9058098ca8f8dd5959e475397f60af3d48c13a26bfb4e2020"
+  },
+  "warmup": "one separate unmeasured process per tool and workload",
+  "resource_scope": "whole client process including setup and final inventory checks",
+  "isolation": "fresh Objelith process and data directory for each client sample",
+  "retries": {
+    "anvil": "disabled",
+    "warp": "client default, attempts unavailable"
+  },
+  "environment": {
+    "GOMAXPROCS": "1",
+    "AWS_REQUEST_CHECKSUM_CALCULATION": "when_supported"
+  },
+  "requested_pairs": 1,
+  "workloads": [
+    "get-4KiB"
+  ],
+  "samples": [
+    {
+      "workload": "get-4KiB",
+      "tool": "anvil",
+      "pair": 1,
+      "successful": 20336,
+      "errors": 0,
+      "elapsed_s": 1.001351111,
+      "bytes": 83296256,
+      "retried": 0,
+      "latency": {
+        "GET": {
+          "successful": 20336,
+          "p50_ms": 0.179,
+          "p95_ms": 0.311,
+          "p99_ms": 0.438
+        }
+      },
+      "final_objects": 64,
+      "process_cpu_seconds": 0.88,
+      "peak_rss_kib": 19876
+    },
+    {
+      "workload": "get-4KiB",
+      "tool": "warp",
+      "pair": 1,
+      "successful": 6329,
+      "errors": 0,
+      "elapsed_s": 0.999704,
+      "bytes": 25923584,
+      "recorded_warp_requests": 6329,
+      "transferred_bytes": 25923584,
+      "latency": {
+        "GET": {
+          "successful": 6329,
+          "p50_ms": 0.527725,
+          "p95_ms": null,
+          "p99_ms": 2.202408
+        }
+      },
+      "final_objects": 64,
+      "process_cpu_seconds": 1.24,
+      "peak_rss_kib": 106248
+    }
+  ],
+  "summary": {
+    "get-4KiB": {
+      "pairs": 1,
+      "warp": {
+        "GET.p50_ms": {
+          "median": 0.527725,
+          "min": 0.527725,
+          "max": 0.527725
+        },
+        "GET.p99_ms": {
+          "median": 2.202408,
+          "min": 2.202408,
+          "max": 2.202408
+        },
+        "bytes_s": {
+          "median": 25931259.652857244,
+          "min": 25931259.652857244,
+          "max": 25931259.652857244
+        },
+        "cpu_us_per_op": {
+          "median": 195.92352662347923,
+          "min": 195.92352662347923,
+          "max": 195.92352662347923
+        },
+        "ops_s": {
+          "median": 6330.873938685851,
+          "min": 6330.873938685851,
+          "max": 6330.873938685851
+        },
+        "peak_rss_kib": {
+          "median": 106248,
+          "min": 106248,
+          "max": 106248
+        }
+      },
+      "anvil": {
+        "GET.p50_ms": {
+          "median": 0.179,
+          "min": 0.179,
+          "max": 0.179
+        },
+        "GET.p95_ms": {
+          "median": 0.311,
+          "min": 0.311,
+          "max": 0.311
+        },
+        "GET.p99_ms": {
+          "median": 0.438,
+          "min": 0.438,
+          "max": 0.438
+        },
+        "bytes_s": {
+          "median": 83183865.36448354,
+          "min": 83183865.36448354,
+          "max": 83183865.36448354
+        },
+        "cpu_us_per_op": {
+          "median": 43.273013375295044,
+          "min": 43.273013375295044,
+          "max": 43.273013375295044
+        },
+        "ops_s": {
+          "median": 20308.560880000863,
+          "min": 20308.560880000863,
+          "max": 20308.560880000863
+        },
+        "peak_rss_kib": {
+          "median": 19876,
+          "min": 19876,
+          "max": 19876
+        }
+      },
+      "incompatible": [
+        "selection",
+        "verification"
+      ]
+    }
+  },
+  "complete": true
+}

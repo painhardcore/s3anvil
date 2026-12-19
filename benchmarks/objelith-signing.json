@@ -1,0 +1,141 @@
+{
+  "samples": [
+    {
+      "pair": 1,
+      "tool": "candidate",
+      "ops_s": 14292.104015527577,
+      "successful": 42898,
+      "bytes": 175710208,
+      "failed": 0,
+      "p99_us": 1298,
+      "cpu_us_op": 41.959998135111185,
+      "peak_rss_kib": 15364.0
+    },
+    {
+      "pair": 1,
+      "tool": "baseline",
+      "ops_s": 13284.147407436218,
+      "successful": 39857,
+      "bytes": 163254272,
+      "failed": 0,
+      "p99_us": 1718,
+      "cpu_us_op": 47.67042175778408,
+      "peak_rss_kib": 15160.0
+    },
+    {
+      "pair": 2,
+      "tool": "baseline",
+      "ops_s": 13862.034873982513,
+      "successful": 41645,
+      "bytes": 170577920,
+      "failed": 0,
+      "p99_us": 1331,
+      "cpu_us_op": 42.7422259574979,
+      "peak_rss_kib": 15184.0
+    },
+    {
+      "pair": 2,
+      "tool": "candidate",
+      "ops_s": 14190.597444602712,
+      "successful": 42592,
+      "bytes": 174456832,
+      "failed": 0,
+      "p99_us": 1300,
+      "cpu_us_op": 41.791885800150254,
+      "peak_rss_kib": 15404.0
+    },
+    {
+      "pair": 3,
+      "tool": "candidate",
+      "ops_s": 13665.051101263793,
+      "successful": 41002,
+      "bytes": 167944192,
+      "failed": 0,
+      "p99_us": 1239,
+      "cpu_us_op": 41.94917321106288,
+      "peak_rss_kib": 15420.0
+    },
+    {
+      "pair": 3,
+      "tool": "baseline",
+      "ops_s": 13635.25364781442,
+      "successful": 40925,
+      "bytes": 167628800,
+      "failed": 0,
+      "p99_us": 1325,
+      "cpu_us_op": 44.22724496029322,
+      "peak_rss_kib": 15664.0
+    },
+    {
+      "pair": 4,
+      "tool": "baseline",
+      "ops_s": 14178.123015791365,
+      "successful": 42556,
+      "bytes": 174309376,
+      "failed": 0,
+      "p99_us": 1123,
+      "cpu_us_op": 43.94209982141179,
+      "peak_rss_kib": 14584.0
+    },
+    {
+      "pair": 4,
+      "tool": "candidate",
+      "ops_s": 14100.228430330564,
+      "successful": 42322,
+      "bytes": 173350912,
+      "failed": 0,
+      "p99_us": 1383,
+      "cpu_us_op": 42.05850385142479,
+      "peak_rss_kib": 15512.0
+    },
+    {
+      "pair": 5,
+      "tool": "candidate",
+      "ops_s": 14565.207083575431,
+      "successful": 43716,
+      "bytes": 179060736,
+      "failed": 0,
+      "p99_us": 1267,
+      "cpu_us_op": 40.25985909049318,
+      "peak_rss_kib": 14644.0
+    },
+    {
+      "pair": 5,
+      "tool": "baseline",
+      "ops_s": 13283.124850088236,
+      "successful": 39854,
+      "bytes": 163241984,
+      "failed": 0,
+      "p99_us": 1655,
+      "cpu_us_op": 45.16485170873689,
+      "peak_rss_kib": 15088.0
+    }
+  ],
+  "medians": {
+    "baseline": {
+      "ops_s": 13635.25364781442,
+      "cpu_us_op": 44.22724496029322,
+      "peak_rss_kib": 15160.0,
+      "p99_us": 1331
+    },
+    "candidate": {
+      "ops_s": 14190.597444602712,
+      "cpu_us_op": 41.94917321106288,
+      "peak_rss_kib": 15404.0,
+      "p99_us": 1298
+    }
+  },
+  "cpu": 0,
+  "host": {
+    "cpu_model": "AMD EPYC 7543",
+    "available_cpus": 4,
+    "arch": "x86_64"
+  },
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "build": "cargo build --release --locked --offline",
+  "baseline_sha256": "6a70a4612310be5eaf4588e6367ec5148cb32c6daf28531517d4d63135219bdb",
+  "candidate_sha256": "24e37db65aa8a01d47fc1cc8775ba9442e6a5c7dad4b863fffd5f29ffb2ef31c",
+  "objelith_sha256": "6e45d448debc4e4d1bcd26d921d8c1cf4601d11b990d33210189958033c6eee4",
+  "workload": "Same 4096-byte object on loopback, bench get --size-only --duration 3 --concurrency 4",
+  "order": "One warm-up per build, then alternate measurement order across five pairs"
+}

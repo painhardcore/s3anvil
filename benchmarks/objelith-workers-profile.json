@@ -1,0 +1,143 @@
+{
+  "sha256": {
+    "s3anvil": "63754b867a945b799e4be6b170388cdd378da84a49a0e9bb115270e8d39c2e18",
+    "objelith": "644dab63c1248c39e02bd4dc8939daf1b0d2c0ce32a4dadc52fe4b5d51e6fefb"
+  },
+  "cpu": 0,
+  "server_cpus": "1,2,3",
+  "kernel": "7.0.0-44-generic",
+  "cpu_model": "AMD EPYC 7543 32-Core Processor",
+  "duration_s": 8,
+  "objects": 1,
+  "size_only": true,
+  "payload_bytes": 4096,
+  "samples": [
+    {
+      "workers": 4,
+      "elapsed_s": 8.141052688006312,
+      "counters": {
+        "task-clock": 6811.53,
+        "cycles:u": 6878924709.0,
+        "cycles:k": 9471195047.0,
+        "context-switches": 36801.0
+      },
+      "result": {
+        "MiB_s": 72.48023304528294,
+        "bytes": 608112640,
+        "cancelled": 0,
+        "completed": 148465,
+        "elapsed_s": 8.001373366,
+        "endpoints": {},
+        "failed": 0,
+        "first_error": null,
+        "interrupted": false,
+        "missed": 0,
+        "op": "get",
+        "ops_s": 18554.939659592434,
+        "p50_us": 183,
+        "p95_us": 360,
+        "p99_us": 644,
+        "retried": 0,
+        "scheduled": 148465,
+        "stable": false,
+        "started": 148465,
+        "successful": 148465,
+        "trace_id": null,
+        "unaccounted": 0
+      },
+      "one_core_utilization": 0.8366890942783097,
+      "cpu_us_per_op": 45.87970228673425
+    },
+    {
+      "workers": 64,
+      "elapsed_s": 8.17004568100674,
+      "counters": {
+        "task-clock": 7947.19,
+        "cycles:u": 9738284331.0,
+        "cycles:k": 15515835747.0,
+        "context-switches": 3237.0
+      },
+      "result": {
+        "MiB_s": 156.1926193971963,
+        "bytes": 1310760960,
+        "cancelled": 0,
+        "completed": 320010,
+        "elapsed_s": 8.003189058,
+        "endpoints": {},
+        "failed": 0,
+        "first_error": null,
+        "interrupted": false,
+        "missed": 0,
+        "op": "get",
+        "ops_s": 39985.31056568225,
+        "p50_us": 1529,
+        "p95_us": 2413,
+        "p99_us": 3285,
+        "retried": 0,
+        "scheduled": 320010,
+        "stable": false,
+        "started": 320010,
+        "successful": 320010,
+        "trace_id": null,
+        "unaccounted": 0
+      },
+      "one_core_utilization": 0.9727228353784088,
+      "cpu_us_per_op": 24.834192681478704
+    },
+    {
+      "workers": 128,
+      "elapsed_s": 8.1671513679903,
+      "counters": {
+        "task-clock": 7993.74,
+        "cycles:u": 10801701528.0,
+        "cycles:k": 14598188516.0,
+        "context-switches": 3090.0
+      },
+      "result": {
+        "MiB_s": 145.5537361708565,
+        "bytes": 1222066176,
+        "cancelled": 0,
+        "completed": 298356,
+        "elapsed_s": 8.007029951,
+        "endpoints": {},
+        "failed": 0,
+        "first_error": null,
+        "interrupted": false,
+        "missed": 0,
+        "op": "get",
+        "ops_s": 37261.75645973926,
+        "p50_us": 3335,
+        "p95_us": 5027,
+        "p99_us": 6927,
+        "retried": 0,
+        "scheduled": 298356,
+        "stable": false,
+        "started": 298356,
+        "successful": 298356,
+        "trace_id": null,
+        "unaccounted": 0
+      },
+      "one_core_utilization": 0.9787672151308526,
+      "cpu_us_per_op": 26.792623577203074
+    }
+  ],
+  "sampled_workers": 128,
+  "userspace_profile": [
+    "1.10% [.] <alloc::vec::Vec<http::header::map::Bucket<http::header::value::HeaderValue>> as core::clone::Clone>::clone - -",
+    "2.59% [.] <core::pin::Pin<&mut s3anvil::engine::measure<s3anvil::engine::run_local::{closure#0}::{closure#0}>::{closure#0}::{closure#17}::{closure#25}> as core::future::future::Future>::poll - -",
+    "2.34% [.] <hdrhistogram::Histogram<u64>>::record_n_inner - -",
+    "1.38% [.] <hyper::client::conn::http1::Connection<hyper_util::rt::tokio::TokioIo<tokio::net::tcp::stream::TcpStream>, http_body_util::full::Full<bytes::bytes::Bytes>> as core::future::future::Future>::poll - -",
+    "1.27% [.] <s3anvil::wire::Conn>::send::{closure#0} - -",
+    "1.61% [.] <s3anvil::wire::HttpTarget>::send::{closure#0} - -",
+    "1.16% [.] cfree - -",
+    "1.07% [.] malloc - -",
+    "2.31% [.] s3anvil::engine::measure::<s3anvil::engine::run_local::{closure#0}::{closure#0}>::{closure#0}::{closure#17} - -",
+    "2.20% [.] s3anvil::engine::request::{closure#0} - -",
+    "1.31% [.] 0x0000000000197a51 - -",
+    "4.24% [.] 0x0000000000197be9 - -",
+    "5.31% [.] 0x0000000000197bf3 - -",
+    "3.24% [.] 0x0000000000197bfb - -",
+    "4.24% [.] 0x0000000000197c05 - -",
+    "1.15% [.] 0x0000000000197c0a - -"
+  ]
+}

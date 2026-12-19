@@ -1,0 +1,128 @@
+{
+  "cpu": 0,
+  "repeats": 8,
+  "totals": {
+    "GET": {
+      "successful": 427792,
+      "failed": 0,
+      "bytes": 1752236032,
+      "objects": 427792
+    }
+  },
+  "samples": [
+    {
+      "tool": "anvil",
+      "pair": 1,
+      "elapsed_s": 1.72,
+      "cpu_s": 1.7000000000000002,
+      "peak_rss_kib": 23312.0,
+      "compressed_bytes": 2557612
+    },
+    {
+      "tool": "warp",
+      "pair": 1,
+      "elapsed_s": 3.11,
+      "cpu_s": 3.1,
+      "peak_rss_kib": 502936.0,
+      "compressed_bytes": 3339425
+    },
+    {
+      "tool": "warp",
+      "pair": 2,
+      "elapsed_s": 3.16,
+      "cpu_s": 3.15,
+      "peak_rss_kib": 503256.0,
+      "compressed_bytes": 3339425
+    },
+    {
+      "tool": "anvil",
+      "pair": 2,
+      "elapsed_s": 1.84,
+      "cpu_s": 1.8299999999999998,
+      "peak_rss_kib": 23100.0,
+      "compressed_bytes": 2557612
+    },
+    {
+      "tool": "anvil",
+      "pair": 3,
+      "elapsed_s": 1.71,
+      "cpu_s": 1.69,
+      "peak_rss_kib": 23280.0,
+      "compressed_bytes": 2557612
+    },
+    {
+      "tool": "warp",
+      "pair": 3,
+      "elapsed_s": 3.14,
+      "cpu_s": 3.1199999999999997,
+      "peak_rss_kib": 489920.0,
+      "compressed_bytes": 3339425
+    },
+    {
+      "tool": "warp",
+      "pair": 4,
+      "elapsed_s": 3.08,
+      "cpu_s": 3.0700000000000003,
+      "peak_rss_kib": 489580.0,
+      "compressed_bytes": 3339425
+    },
+    {
+      "tool": "anvil",
+      "pair": 4,
+      "elapsed_s": 1.63,
+      "cpu_s": 1.6099999999999999,
+      "peak_rss_kib": 23268.0,
+      "compressed_bytes": 2557612
+    },
+    {
+      "tool": "anvil",
+      "pair": 5,
+      "elapsed_s": 1.76,
+      "cpu_s": 1.73,
+      "peak_rss_kib": 23200.0,
+      "compressed_bytes": 2557612
+    },
+    {
+      "tool": "warp",
+      "pair": 5,
+      "elapsed_s": 3.25,
+      "cpu_s": 3.23,
+      "peak_rss_kib": 493388.0,
+      "compressed_bytes": 3339425
+    }
+  ],
+  "medians": {
+    "warp": {
+      "elapsed_s": 3.14,
+      "cpu_s": 3.1199999999999997,
+      "peak_rss_kib": 493388.0,
+      "compressed_bytes": 3339425
+    },
+    "anvil": {
+      "elapsed_s": 1.72,
+      "cpu_s": 1.7000000000000002,
+      "peak_rss_kib": 23268.0,
+      "compressed_bytes": 2557612
+    }
+  },
+  "sha256": {
+    "warp": "58929d0f34cf4fb29bd40386aa40389ea3bff378a2b5b8a0cebd4711cadd9db7",
+    "anvil": "0390370851ab82ca95738d3e921a25124cdf981d4f0e2f43ee4d62404baa78eb"
+  },
+  "fixture": {
+    "source": "Two Warp v1.8.2 raw GET captures on one Objelith node, eight seconds each; repeated offline per sample",
+    "objelith_checkout": "8da86c18adedc63c8573154f21c10bcd3d944679",
+    "size_bytes": 4096,
+    "native_build": "cargo build --release --locked --offline -j2"
+  },
+  "inputs": [
+    {
+      "records": 26154,
+      "sha256": "ac18fcdc77414d7c8fdbcb57243a4e03cdaedb82179a4e5e4229eb2c0b8a4fcf"
+    },
+    {
+      "records": 27320,
+      "sha256": "207d37006d11038696996e5e009c98b1fadda3c7eee9ed7b0d735e8f56a9beae"
+    }
+  ]
+}

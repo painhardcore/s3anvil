@@ -1,0 +1,286 @@
+{
+  "machine": {
+    "system": "Linux",
+    "release": "7.0.0-44-generic",
+    "version": "#44-Ubuntu SMP PREEMPT_DYNAMIC Fri Nov  6 02:38:04 UTC 2026",
+    "machine": "x86_64",
+    "processor": ""
+  },
+  "cpu": 0,
+  "server_cpus": "1,2,3",
+  "nproc": 4,
+  "load_average": [
+    5.880859375,
+    4.48193359375,
+    3.80078125
+  ],
+  "cpu_model": "AMD EPYC 7543 32-Core Processor",
+  "warp": "warp-v1.8.2 version (dev) - (dev)",
+  "rust": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "objelith": "/root/s3anvil/target/verified-objelith-a5dae8c/objelith",
+  "binary_bytes": {
+    "anvil": 35044776,
+    "warp": 77316359
+  },
+  "sha256": {
+    "anvil": "127fc89fe49c8aeec512593fc4c1c4c6175f7bc22b34427cf080e2dac561361d",
+    "warp": "58929d0f34cf4fb29bd40386aa40389ea3bff378a2b5b8a0cebd4711cadd9db7",
+    "objelith": "644dab63c1248c39e02bd4dc8939daf1b0d2c0ce32a4dadc52fe4b5d51e6fefb"
+  },
+  "startup_s": {
+    "anvil": 0.005309528001816943,
+    "warp": 0.15010494099988136
+  },
+  "loopback_bytes_s": 1986648949.597081,
+  "flags": {
+    "multipart-64MiB": {
+      "warp": [
+        "multipart-put",
+        "--parts=8",
+        "--part.size=8MiB",
+        "--part.concurrent=1",
+        "--bucket=multipart-64mib",
+        "--lookup=path",
+        "--concurrent=4",
+        "--region=us-east-1",
+        "--duration=5s",
+        "--benchdata=sample",
+        "--no-color",
+        "--noclear"
+      ],
+      "anvil": [
+        "bench",
+        "multipart-put",
+        "--objects",
+        "8",
+        "--size",
+        "67108864",
+        "--endpoint",
+        "<endpoint>",
+        "--bucket",
+        "multipart-64mib-anvil",
+        "--output",
+        "<work>/runs",
+        "--duration",
+        "5",
+        "--fresh-keys",
+        "--concurrency",
+        "4"
+      ]
+    }
+  },
+  "fidelity": "client pinned to one CPU, 4 workers, signed HTTP with SHA-256 payloads, length-only reads, aggregate stats",
+  "summary": {
+    "multipart-64MiB": {
+      "anvil": {
+        "ops_s": {
+          "median": 5.872906437026795,
+          "min": 5.661980242663003,
+          "max": 6.267456625752559
+        },
+        "cpu_us_per_op": {
+          "median": 122647.05882352941,
+          "min": 116875.0,
+          "max": 124062.49999999999
+        },
+        "peak_rss_kib": {
+          "median": 19832,
+          "min": 19732,
+          "max": 20096
+        },
+        "p99_ms": {
+          "median": 885.247,
+          "min": 883.711,
+          "max": 1012.735
+        }
+      },
+      "warp": {
+        "ops_s": {
+          "median": 6.194448535222733,
+          "min": 5.594794603101274,
+          "max": 6.364050750122707
+        },
+        "cpu_us_per_op": {
+          "median": 125937.50000000001,
+          "min": 119354.83870967742,
+          "max": 129642.85714285714
+        },
+        "peak_rss_kib": {
+          "median": 79680,
+          "min": 76460,
+          "max": 80040
+        },
+        "p99_ms": {
+          "median": 131.022944,
+          "min": 122.054202,
+          "max": 158.970565
+        }
+      },
+      "anvil_vs_warp": {
+        "throughput": 0.9480918928670417,
+        "cpu_per_op": 0.9738724273828637,
+        "peak_rss": 0.24889558232931727
+      }
+    }
+  },
+  "samples": [
+    {
+      "workload": "multipart-64MiB",
+      "tool": "anvil",
+      "pair": 1,
+      "process_cpu_seconds": 3.74,
+      "cpu_us_per_op": 116875.0,
+      "peak_rss_kib": 20096,
+      "successful": 32,
+      "errors": 0,
+      "ops_s": 6.267456625752559,
+      "bytes": 2147483648,
+      "p95_ms": 833.535,
+      "p99_ms": 883.711,
+      "latency_op": "all"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "warp",
+      "pair": 1,
+      "process_cpu_seconds": 3.74,
+      "cpu_us_per_op": 124666.66666666667,
+      "peak_rss_kib": 78864,
+      "successful": 30,
+      "errors": 0,
+      "ops_s": 5.972760627880489,
+      "bytes": 2013265920,
+      "recorded_warp_requests": 254,
+      "p95_ms": null,
+      "p99_ms": 146.422427,
+      "latency_op": "PUTPART"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "warp",
+      "pair": 2,
+      "process_cpu_seconds": 4.06,
+      "cpu_us_per_op": 126874.99999999999,
+      "peak_rss_kib": 79812,
+      "successful": 32,
+      "errors": 0,
+      "ops_s": 6.364050750122707,
+      "bytes": 2147483648,
+      "recorded_warp_requests": 276,
+      "p95_ms": null,
+      "p99_ms": 122.054202,
+      "latency_op": "PUTPART"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "anvil",
+      "pair": 2,
+      "process_cpu_seconds": 3.71,
+      "cpu_us_per_op": 123666.66666666667,
+      "peak_rss_kib": 19732,
+      "successful": 30,
+      "errors": 0,
+      "ops_s": 5.661980242663003,
+      "bytes": 2013265920,
+      "p95_ms": 1001.471,
+      "p99_ms": 1004.031,
+      "latency_op": "all"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "anvil",
+      "pair": 3,
+      "process_cpu_seconds": 4.17,
+      "cpu_us_per_op": 122647.05882352941,
+      "peak_rss_kib": 19832,
+      "successful": 34,
+      "errors": 0,
+      "ops_s": 6.258884810287216,
+      "bytes": 2281701376,
+      "p95_ms": 846.335,
+      "p99_ms": 884.735,
+      "latency_op": "all"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "warp",
+      "pair": 3,
+      "process_cpu_seconds": 3.7,
+      "cpu_us_per_op": 119354.83870967742,
+      "peak_rss_kib": 80040,
+      "successful": 31,
+      "errors": 0,
+      "ops_s": 6.194448535222733,
+      "bytes": 2080374784,
+      "recorded_warp_requests": 262,
+      "p95_ms": null,
+      "p99_ms": 131.022944,
+      "latency_op": "PUTPART"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "warp",
+      "pair": 4,
+      "process_cpu_seconds": 4.03,
+      "cpu_us_per_op": 125937.50000000001,
+      "peak_rss_kib": 79680,
+      "successful": 32,
+      "errors": 0,
+      "ops_s": 6.361485025064251,
+      "bytes": 2147483648,
+      "recorded_warp_requests": 273,
+      "p95_ms": null,
+      "p99_ms": 124.713965,
+      "latency_op": "PUTPART"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "anvil",
+      "pair": 4,
+      "process_cpu_seconds": 3.9699999999999998,
+      "cpu_us_per_op": 124062.49999999999,
+      "peak_rss_kib": 19808,
+      "successful": 32,
+      "errors": 0,
+      "ops_s": 5.872906437026795,
+      "bytes": 2147483648,
+      "p95_ms": 862.207,
+      "p99_ms": 885.247,
+      "latency_op": "all"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "anvil",
+      "pair": 5,
+      "process_cpu_seconds": 3.6799999999999997,
+      "cpu_us_per_op": 118709.67741935482,
+      "peak_rss_kib": 19848,
+      "successful": 31,
+      "errors": 0,
+      "ops_s": 5.735778744041621,
+      "bytes": 2080374784,
+      "p95_ms": 988.159,
+      "p99_ms": 1012.735,
+      "latency_op": "all"
+    },
+    {
+      "workload": "multipart-64MiB",
+      "tool": "warp",
+      "pair": 5,
+      "process_cpu_seconds": 3.63,
+      "cpu_us_per_op": 129642.85714285714,
+      "peak_rss_kib": 76460,
+      "successful": 28,
+      "errors": 0,
+      "ops_s": 5.594794603101274,
+      "bytes": 1879048192,
+      "recorded_warp_requests": 244,
+      "p95_ms": null,
+      "p99_ms": 158.970565,
+      "latency_op": "PUTPART"
+    }
+  ],
+  "objelith_checkout_at_start": "a5dae8c39617b5ff2ffbc995201f1fb00af8b9d3",
+  "warp_revision": "32cbf589232895b10a3ba3d5113898efcea6f17d",
+  "aws_request_checksum_calculation": "when_supported"
+}

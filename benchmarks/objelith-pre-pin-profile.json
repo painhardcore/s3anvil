@@ -1,0 +1,139 @@
+{
+  "sha256": {
+    "s3anvil": "b56c8ac9e7ed3693d6757d9db853106180b5bfde81c8be49bf463d9024293cc7",
+    "objelith": "644dab63c1248c39e02bd4dc8939daf1b0d2c0ce32a4dadc52fe4b5d51e6fefb"
+  },
+  "cpu": 0,
+  "server_cpus": "1,2,3",
+  "kernel": "7.0.0-44-generic",
+  "cpu_model": "AMD EPYC 7543 32-Core Processor",
+  "duration_s": 8,
+  "objects": 1,
+  "size_only": true,
+  "payload_bytes": 4096,
+  "samples": [
+    {
+      "workers": 4,
+      "elapsed_s": 8.122160935017746,
+      "counters": {
+        "task-clock": 7054.2,
+        "cycles:u": 8659828245.0,
+        "cycles:k": 9633603496.0,
+        "context-switches": 33447.0
+      },
+      "result": {
+        "MiB_s": 75.06977469957458,
+        "bytes": 629846016,
+        "cancelled": 0,
+        "completed": 153771,
+        "elapsed_s": 8.001462255,
+        "endpoints": {},
+        "failed": 0,
+        "first_error": null,
+        "interrupted": false,
+        "missed": 0,
+        "op": "get",
+        "ops_s": 19217.862323091093,
+        "p50_us": 186,
+        "p95_us": 329,
+        "p99_us": 477,
+        "retried": 0,
+        "scheduled": 153771,
+        "stable": false,
+        "started": 153771,
+        "successful": 153771,
+        "trace_id": null,
+        "unaccounted": 0
+      },
+      "one_core_utilization": 0.8685127094178401,
+      "cpu_us_per_op": 45.874709795735214
+    },
+    {
+      "workers": 64,
+      "elapsed_s": 8.116002444992773,
+      "counters": {
+        "task-clock": 8017.45,
+        "cycles:u": 13011498889.0,
+        "cycles:k": 12955230920.0,
+        "context-switches": 404.0
+      },
+      "result": {
+        "MiB_s": 132.7912081819868,
+        "bytes": 1114652672,
+        "cancelled": 0,
+        "completed": 272132,
+        "elapsed_s": 8.0051657,
+        "endpoints": {},
+        "failed": 0,
+        "first_error": null,
+        "interrupted": false,
+        "missed": 0,
+        "op": "get",
+        "ops_s": 33994.54929458862,
+        "p50_us": 1810,
+        "p95_us": 2521,
+        "p99_us": 3523,
+        "retried": 0,
+        "scheduled": 272132,
+        "stable": false,
+        "started": 272132,
+        "successful": 272132,
+        "trace_id": null,
+        "unaccounted": 0
+      },
+      "one_core_utilization": 0.9878570212785512,
+      "cpu_us_per_op": 29.461621566004734
+    },
+    {
+      "workers": 128,
+      "elapsed_s": 8.17438619400491,
+      "counters": {
+        "task-clock": 8024.06,
+        "cycles:u": 14112606791.0,
+        "cycles:k": 11695000442.0,
+        "context-switches": 310.0
+      },
+      "result": {
+        "MiB_s": 118.48512234295343,
+        "bytes": 995082240,
+        "cancelled": 0,
+        "completed": 242940,
+        "elapsed_s": 8.00931253,
+        "endpoints": {},
+        "failed": 0,
+        "first_error": null,
+        "interrupted": false,
+        "missed": 0,
+        "op": "get",
+        "ops_s": 30332.19131979608,
+        "p50_us": 4081,
+        "p95_us": 5443,
+        "p99_us": 8767,
+        "retried": 0,
+        "scheduled": 242940,
+        "stable": false,
+        "started": 242940,
+        "successful": 242940,
+        "trace_id": null,
+        "unaccounted": 0
+      },
+      "one_core_utilization": 0.9816100939645892,
+      "cpu_us_per_op": 33.028978348563435
+    }
+  ],
+  "sampled_workers": 64,
+  "userspace_profile": [
+    "1.45% [.] <core::future::poll_fn::PollFn<s3anvil::engine::unless_stopped<core::result::Result<u64, anyhow::Error>, s3anvil::engine::measure<s3anvil::engine::run::{closure#0}::{closure#0}>::{closure#0}::{closure#17}::{closure#15}>::{closure#0}::{closure#1}> as core::future::future::Future>::poll - -",
+    "1.06% [.] <hdrhistogram::Histogram<u64>>::record_n_inner - -",
+    "2.00% [.] s3anvil::engine::measure::<s3anvil::engine::run::{closure#0}::{closure#0}>::{closure#0}::{closure#17} - -",
+    "1.23% [.] s3anvil::engine::request::{closure#0} - -",
+    "4.71% [.] 0x0000000000197be4 - -",
+    "7.04% [.] 0x0000000000197be9 - -",
+    "5.60% [.] 0x0000000000197bee - -",
+    "7.93% [.] 0x0000000000197bf3 - -",
+    "2.01% [.] 0x0000000000197bfb - -",
+    "6.76% [.] 0x0000000000197c00 - -",
+    "2.18% [.] 0x0000000000197c05 - -",
+    "7.63% [.] 0x0000000000197c0a - -"
+  ]
+}
