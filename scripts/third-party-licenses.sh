@@ -4,7 +4,7 @@
 set -eu
 src=${CARGO_HOME:-$HOME/.cargo}/registry/src
 echo "s3anvil includes the following third-party crates under their own licenses."
-cargo tree --locked -e normal --prefix none --format '{p}|{l}' | sed 's/ (\*)$//' | sort -u | while IFS='|' read -r pkg license; do
+cargo tree --color never --locked -e normal --prefix none --format '{p}|{l}' | sed 's/ (\*)$//' | sort -u | while IFS='|' read -r pkg license; do
     name=${pkg%% *}; version=${pkg#* v}; version=${version%% *}
     [ "$name" = s3anvil ] && continue
     printf '\n==== %s %s (%s)\n' "$name" "$version" "$license"
