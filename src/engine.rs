@@ -29,11 +29,6 @@ use bytes::{Bytes, BytesMut};
 use hdrhistogram::Histogram;
 use http_body::{Body, Frame, SizeHint};
 use http_body_util::BodyExt;
-use hyper::{
-    Method, StatusCode,
-    header::{CONTENT_LENGTH, CONTENT_RANGE},
-};
-use sha2::{Digest, Sha256};
 use std::{
     convert::Infallible,
     ops::Range,
@@ -105,9 +100,28 @@ fn native(dataset: &Dataset, operation: Op) -> bool {
     }
     match operation {
         Op::Get => dataset.checksum.is_none(),
-        Op::Stat | Op::Range => true,
+        Op::Stat | Op::Range | Op::Delete | Op::List | Op::ListScan => true,
         Op::Put => dataset.archive_class.is_none() && dataset.checksum.is_none(),
+        Op::MultipartPut => {
+            !dataset.anonymous && dataset.archive_class.is_none() && dataset.checksum.is_none()
+        }
         _ => false,
+    }
+}
+
+fn native_with_load(dataset: &Dataset, operation: Op, load: &crate::Load) -> bool {
+    if load.sdk
+        || load.range_concurrency.is_some()
+        || load.ycsb.is_some()
+        || dataset.has_directory_bucket()
+    {
+        return false;
+    }
+    match operation {
+        Op::Delete => native(dataset, operation) && load.delete_batch_size.is_none(),
+        Op::List => native(dataset, operation) && load.cosbench_group.is_none(),
+        Op::ListScan => native(dataset, operation) && load.list_versions.is_none(),
+        _ => native(dataset, operation),
     }
 }
 
@@ -127,97 +141,126 @@ fn read_span(op: Op, size: usize, seed: u64, load: &crate::Load) -> Option<Range
     })
 }
 
+fn format_range_header<'a>(span: &Range<usize>, buf: &'a mut [u8; 64]) -> &'a str {
+    use std::io::Write;
+    let mut cursor = std::io::Cursor::new(&mut buf[..]);
+    let _ = write!(cursor, "bytes={}-{}", span.start, span.end - 1);
+    let len = cursor.position() as usize;
+    std::str::from_utf8(&buf[..len]).unwrap()
+}
+
 fn range_header(span: &Range<usize>) -> String {
     format!("bytes={}-{}", span.start, span.end - 1)
 }
 
 fn verify_range(span: &Range<usize>, size: usize, header: Option<&str>) -> Result<()> {
-    let expected = format!("bytes {}-{}/{size}", span.start, span.end - 1);
+    use std::io::Write;
+    let mut buf = [0u8; 96];
+    let mut cursor = std::io::Cursor::new(&mut buf[..]);
+    let _ = write!(cursor, "bytes {}-{}/{size}", span.start, span.end - 1);
+    let len = cursor.position() as usize;
+    let expected = std::str::from_utf8(&buf[..len]).unwrap();
     ensure!(
-        header == Some(&expected),
+        header == Some(expected),
         "expected Content-Range {expected}, received {header:?}"
     );
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn wire_request(
     conn: &mut Conn,
+    key_buf: &mut String,
+    put_buf: &mut Vec<u8>,
     d: &Dataset,
     op: Op,
     (n, index): (u64, u64),
     load: &crate::Load,
     first_byte: &mut Option<Instant>,
 ) -> Result<u64> {
-    let key = d.key(n);
+    d.write_key_into(n, key_buf);
+    let key = key_buf.as_str();
     let size = d.size_for(n);
     let bucket_index = d.bucket_index(n);
     match op {
         Op::Get | Op::Put | Op::Range => {
             if op == Op::Put {
-                let mut payload = vec![0; size];
-                d.randomize_payload(d.seed ^ n, &mut payload);
-                let response = if load.post {
-                    conn.post_form(
+                if put_buf.len() < size {
+                    put_buf.resize(size, 0);
+                }
+                let payload = &mut put_buf[..size];
+                d.randomize_payload(d.seed ^ n, payload);
+                if load.post {
+                    let response = Box::pin(conn.post_form(
                         bucket_index,
                         d.bucket_at(bucket_index),
-                        &key,
+                        key,
                         None,
-                        &payload,
-                    )
-                    .await?
+                        payload,
+                    ))
+                    .await?;
+                    response.into_body().collect().await?;
                 } else {
-                    conn.send(bucket_index, Method::PUT, &key, None, payload.into())
-                        .await?
-                };
-                response.into_body().collect().await?;
+                    conn.direct_object(
+                        bucket_index,
+                        "PUT",
+                        key,
+                        None,
+                        payload,
+                        |_, _| Ok(()),
+                        |_| Ok(()),
+                    )
+                    .await?;
+                }
                 return Ok(size as u64);
             }
             let range = read_span(op, size, d.seed ^ index, load);
-            let request = range.as_ref().map(range_header);
-            let response = conn
-                .send(
-                    bucket_index,
-                    Method::GET,
-                    &key,
-                    request.as_deref(),
-                    Bytes::new(),
-                )
-                .await?;
-            if let Some(span) = &range {
-                ensure!(
-                    response.status() == StatusCode::PARTIAL_CONTENT,
-                    "ranged GET for {key} did not return 206"
-                );
-                verify_range(
-                    span,
-                    size,
-                    response
-                        .headers()
-                        .get(CONTENT_RANGE)
-                        .and_then(|v| v.to_str().ok()),
-                )?;
-            }
-            let mut body = response.into_body();
-            let span = range.unwrap_or(0..size);
+            let mut range_buf = [0u8; 64];
+            let range_str = range
+                .as_ref()
+                .map(|span| format_range_header(span, &mut range_buf));
+            let span = range.clone().unwrap_or(0..size);
             let mut payload = ReadPayload::new(d, n, size, span.start, load);
             let mut pos = span.start;
-            while let Some(frame) = body.frame().await {
-                let Ok(chunk) = frame?.into_data() else {
-                    continue;
-                };
-                if load.ttfb && first_byte.is_none() && !chunk.is_empty() {
-                    *first_byte = Some(Instant::now());
-                }
-                let chunk = load.read_chunk(chunk, pos == span.start);
-                let end = pos
-                    .checked_add(chunk.len())
-                    .context("response size overflow")?;
-                ensure!(
-                    end <= span.end && payload.matches(pos, &chunk),
-                    "data mismatch in {key} at chunk offset {pos}"
-                );
-                pos = end;
-            }
+            let corrupt_fault = load.fault == Some(crate::fault::Fault::Corrupt);
+            conn.direct_object(
+                bucket_index,
+                "GET",
+                key,
+                range_str,
+                &[],
+                |head, hbuf| {
+                    if let Some(span) = &range {
+                        ensure!(
+                            head.status == 206,
+                            "ranged GET for {key} did not return 206"
+                        );
+                        verify_range(span, size, head.slice(hbuf, head.content_range))?;
+                    }
+                    Ok(())
+                },
+                |chunk| {
+                    if load.ttfb && first_byte.is_none() && !chunk.is_empty() {
+                        *first_byte = Some(Instant::now());
+                    }
+                    let end = pos
+                        .checked_add(chunk.len())
+                        .context("response size overflow")?;
+                    let matched = if corrupt_fault && pos == span.start && !chunk.is_empty() {
+                        let first = [chunk[0] ^ 1];
+                        payload.matches(pos, &first) && payload.matches(pos + 1, &chunk[1..])
+                    } else {
+                        payload.matches(pos, chunk)
+                    };
+                    ensure!(
+                        end <= span.end && matched,
+                        "data mismatch in {key} at chunk offset {pos}"
+                    );
+                    pos = end;
+                    Ok(())
+                },
+            )
+            .await?;
             ensure!(
                 pos == span.end,
                 "unexpected read length for {key}: ended at {pos}, expected {}",
@@ -226,41 +269,517 @@ async fn wire_request(
             Ok((pos - span.start) as u64)
         }
         Op::Stat => {
-            let head = conn
-                .send(bucket_index, Method::HEAD, &key, None, Bytes::new())
-                .await?;
-            if let Some(class) = d.archive_class {
-                let expected = aws_sdk_s3::types::StorageClass::from(class);
-                let found = head
-                    .headers()
-                    .get("x-amz-storage-class")
-                    .and_then(|value| value.to_str().ok());
-                ensure!(
-                    found == Some(expected.as_str()),
-                    "archive storage class mismatch for {key}"
-                );
+            conn.direct_object(
+                bucket_index,
+                "HEAD",
+                key,
+                None,
+                &[],
+                |head, hbuf| {
+                    if let Some(class) = d.archive_class {
+                        let expected = aws_sdk_s3::types::StorageClass::from(class);
+                        let found = head.slice(hbuf, head.storage_class);
+                        ensure!(
+                            found == Some(expected.as_str()),
+                            "archive storage class mismatch for {key}"
+                        );
+                    }
+                    ensure!(head.content_length == Some(size), "size mismatch");
+                    Ok(())
+                },
+                |_| Ok(()),
+            )
+            .await?;
+            Ok(0)
+        }
+        Op::Delete => {
+            conn.direct_object(
+                bucket_index,
+                "DELETE",
+                key,
+                None,
+                &[],
+                |_, _| Ok(()),
+                |_| Ok(()),
+            )
+            .await?;
+            Ok(0)
+        }
+        Op::List => {
+            let mut query = String::with_capacity(key.len() + 32);
+            query.push_str("list-type=2&max-keys=1&prefix=");
+            crate::wire::encode_query_into(key, &mut query);
+            put_buf.clear();
+            conn.direct_raw(
+                bucket_index,
+                "GET",
+                true,
+                None,
+                Some(&query),
+                &[],
+                None,
+                &[],
+                None,
+                |_, _| Ok(()),
+                |chunk| {
+                    put_buf.extend_from_slice(chunk);
+                    Ok(())
+                },
+            )
+            .await?;
+            let mut first_key: Option<String> = None;
+            let meta = crate::wire::s3xml::parse_list_v2(put_buf, |k, _| {
+                if first_key.is_none() {
+                    first_key = Some(k.into_owned());
+                }
+                Ok(())
+            })?;
+            if load.first_object && meta.count > 0 {
+                *first_byte = Some(Instant::now());
             }
             ensure!(
-                head.headers()
-                    .get(CONTENT_LENGTH)
-                    .and_then(|v| v.to_str().ok()?.parse().ok())
-                    == Some(size),
-                "size mismatch"
+                first_key.as_deref() == Some(key),
+                "missing {key} in listing"
             );
             Ok(0)
         }
+        Op::ListScan => {
+            let page_size = i32::from(load.list_page_size.unwrap_or(1000));
+            let first = load.first_object.then_some(first_byte);
+            Box::pin(wire_list_scan(conn, put_buf, d, page_size, first)).await?;
+            Ok(0)
+        }
         Op::Options => {
-            conn.options(
+            Box::pin(conn.options(
                 bucket_index,
-                &key,
+                key,
                 d.cors_origin.as_deref().context("missing CORS origin")?,
                 d.cors_method.unwrap_or(crate::CorsMethod::Get).as_str(),
-            )
+            ))
             .await?;
             Ok(0)
         }
         _ => unreachable!("only native requests use the object wire"),
     }
+}
+
+async fn wire_list_scan(
+    conn: &mut Conn,
+    xml_buf: &mut Vec<u8>,
+    dataset: &Dataset,
+    page_size: i32,
+    mut first: Option<&mut Option<Instant>>,
+) -> Result<()> {
+    use std::fmt::Write as _;
+    let prefix = dataset.prefix();
+    let mut enc_prefix = String::with_capacity(prefix.len() + 16);
+    crate::wire::encode_query_into(&prefix, &mut enc_prefix);
+    let mut query = String::with_capacity(enc_prefix.len() + 128);
+    let mut expected_key = String::with_capacity(dataset.id.len() + 32);
+    let stride = dataset.bucket_count() as u64;
+
+    for (offset, bucket) in dataset.buckets().enumerate() {
+        let mut next: Option<String> = None;
+        let mut expected = (offset as u64..dataset.objects).step_by(dataset.bucket_count());
+        let mut remaining = (dataset.objects - offset as u64).div_ceil(stride);
+        let mut seen = if crate::is_directory_bucket(bucket) || dataset.worker_prefixes.is_some() {
+            let words = remaining.div_ceil(64) as usize;
+            let mut seen = Vec::new();
+            seen.try_reserve_exact(words)
+                .context("allocate directory bucket listing buffer")?;
+            seen.resize(words, 0u64);
+            Some(seen)
+        } else {
+            None
+        };
+        loop {
+            query.clear();
+            if let Some(token) = &next {
+                query.push_str("continuation-token=");
+                crate::wire::encode_query_into(token, &mut query);
+                query.push('&');
+            }
+            let _ = write!(
+                query,
+                "list-type=2&max-keys={page_size}&prefix={enc_prefix}"
+            );
+            xml_buf.clear();
+            conn.direct_raw(
+                offset,
+                "GET",
+                true,
+                None,
+                Some(&query),
+                &[],
+                None,
+                &[],
+                None,
+                |_, _| Ok(()),
+                |chunk| {
+                    xml_buf.extend_from_slice(chunk);
+                    Ok(())
+                },
+            )
+            .await?;
+            let meta = crate::wire::s3xml::parse_list_v2_raw(xml_buf, |key_bytes, size| {
+                if let Some(at) = first.take() {
+                    *at = Some(Instant::now());
+                }
+                let n = if let Some(seen) = &mut seen {
+                    let key = std::str::from_utf8(&key_bytes).context("invalid UTF-8 key")?;
+                    let n = dataset.key_index(key).context("invalid listed key index")?;
+                    dataset.write_key_into(n, &mut expected_key);
+                    ensure!(
+                        n < dataset.objects && n % stride == offset as u64 && key == expected_key,
+                        "listed extra key {bucket}/{key}"
+                    );
+                    let position = n / stride;
+                    let word = &mut seen[(position / 64) as usize];
+                    let bit = 1u64 << (position % 64);
+                    ensure!(*word & bit == 0, "listed duplicate key {bucket}/{key}");
+                    *word |= bit;
+                    remaining -= 1;
+                    n
+                } else {
+                    let n = expected.next().with_context(|| {
+                        format!(
+                            "listed extra key {bucket}/{}",
+                            String::from_utf8_lossy(&key_bytes)
+                        )
+                    })?;
+                    dataset.write_key_into(n, &mut expected_key);
+                    ensure!(
+                        key_bytes.as_ref() == expected_key.as_bytes(),
+                        "expected key {bucket}/{expected_key}, listed {}",
+                        String::from_utf8_lossy(&key_bytes)
+                    );
+                    n
+                };
+                ensure!(
+                    size == dataset.size_for(n) as i64,
+                    "listed size mismatch for {bucket}/{}",
+                    String::from_utf8_lossy(&key_bytes)
+                );
+                Ok(())
+            })?;
+            if !meta.is_truncated {
+                if seen.is_some() {
+                    ensure!(
+                        remaining == 0,
+                        "listing missing {remaining} keys in {bucket}"
+                    );
+                } else if let Some(n) = expected.next() {
+                    anyhow::bail!("listing missing {bucket}/{}", dataset.key(n));
+                }
+                break;
+            }
+            let token = meta
+                .next_continuation_token
+                .context("missing list continuation token")?;
+            ensure!(
+                meta.count > 0 && next.as_deref() != Some(token.as_ref()),
+                "list did not advance in {bucket}"
+            );
+            next = Some(token.into_owned());
+        }
+    }
+    Ok(())
+}
+
+struct WirePartReceipt {
+    part_number: i32,
+    etag: String,
+    crc32: Option<String>,
+}
+
+fn default_crc32_enabled() -> bool {
+    !std::env::var("AWS_REQUEST_CHECKSUM_CALCULATION")
+        .is_ok_and(|v| v.eq_ignore_ascii_case("when_required"))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn wire_upload_part(
+    conn: &mut Conn,
+    buf: &mut Vec<u8>,
+    bucket_index: usize,
+    key: &str,
+    enc_upload_id: &str,
+    number: i32,
+    seed: Option<u64>,
+    offset: usize,
+    length: usize,
+    send_crc32: bool,
+) -> Result<(WirePartReceipt, u64)> {
+    use std::fmt::Write as _;
+    if buf.len() < length {
+        buf.resize(length, 0);
+    }
+    let data = &mut buf[..length];
+    let mut sha_ctx = aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256);
+    let mut crc_ctx =
+        send_crc32.then(|| crc_fast::Digest::new(crc_fast::CrcAlgorithm::Crc32IsoHdlc));
+    // Tile generate + SHA-256 + CRC32 in 64 KiB L1/L2-hot slices to avoid 3x DRAM passes.
+    let mut tile_off = 0usize;
+    while tile_off < length {
+        let tile_end = (tile_off + PAYLOAD_CHUNK).min(length);
+        let tile = &mut data[tile_off..tile_end];
+        if let Some(seed) = seed {
+            crate::payload::fill_at(seed, offset + tile_off, tile);
+        }
+        sha_ctx.update(tile);
+        if let Some(crc) = &mut crc_ctx {
+            crc.update(tile);
+        }
+        tile_off = tile_end;
+    }
+    let sha = sha_ctx.finish();
+    let mut sha_hex = [0u8; 64];
+    crate::wire::encode_hex_32(sha.as_ref(), &mut sha_hex);
+    let sha_str = std::str::from_utf8(&sha_hex).unwrap();
+
+    let mut crc_b64 = String::new();
+    let extra_arr: [(&str, &str); 1];
+    let extra: &[(&str, &str)] = if let Some(crc) = crc_ctx {
+        let val = crc.finalize() as u32;
+        STANDARD.encode_string(val.to_be_bytes(), &mut crc_b64);
+        extra_arr = [("x-amz-checksum-crc32", crc_b64.as_str())];
+        &extra_arr
+    } else {
+        &[]
+    };
+
+    let mut query = String::with_capacity(enc_upload_id.len() + 32);
+    let _ = write!(query, "partNumber={number}&uploadId={enc_upload_id}");
+
+    let start = Instant::now();
+    let mut etag = None;
+    let mut resp_crc = None;
+    conn.direct_raw(
+        bucket_index,
+        "PUT",
+        false,
+        Some(key),
+        Some(&query),
+        extra,
+        None,
+        data,
+        Some(sha_str),
+        |head, hbuf| {
+            etag = Some(
+                head.slice(hbuf, head.etag)
+                    .context("missing part ETag")?
+                    .to_owned(),
+            );
+            resp_crc = head.slice(hbuf, head.checksum_crc32).map(str::to_owned);
+            Ok(())
+        },
+        |_| Ok(()),
+    )
+    .await
+    .with_context(|| format!("upload part {number}"))?;
+    let elapsed = start.elapsed().as_micros() as u64;
+    Ok((
+        WirePartReceipt {
+            part_number: number,
+            etag: etag.context("missing part ETag")?,
+            crc32: resp_crc,
+        },
+        elapsed,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn wire_multipart(
+    conn: &mut Conn,
+    wire: &Arc<Wire>,
+    key_buf: &mut String,
+    put_buf: &mut Vec<u8>,
+    d: &Dataset,
+    n: u64,
+    part_concurrency: usize,
+    times: &mut Vec<u64>,
+) -> Result<u64> {
+    use std::io::Write as _;
+    d.write_key_into(n, key_buf);
+    let key = key_buf.as_str();
+    let bucket_index = d.bucket_index(n);
+
+    // 1. CreateMultipartUpload
+    let mut xml_buf = Vec::with_capacity(512);
+    conn.direct_raw(
+        bucket_index,
+        "POST",
+        false,
+        Some(key),
+        Some("uploads="),
+        &[],
+        None,
+        &[],
+        None,
+        |_, _| Ok(()),
+        |chunk| {
+            xml_buf.extend_from_slice(chunk);
+            Ok(())
+        },
+    )
+    .await?;
+    let upload_id = crate::wire::s3xml::parse_upload_id(&xml_buf)?;
+    let mut enc_id = String::with_capacity(upload_id.len() + 16);
+    crate::wire::encode_query_into(&upload_id, &mut enc_id);
+
+    let result = async {
+        let lengths = part_lengths(d, n);
+        let mut parts = Vec::with_capacity(lengths.len());
+        let seed = (!d.zero_payload).then_some(d.seed ^ n);
+        let send_crc32 = default_crc32_enabled();
+        let mut offset = 0usize;
+
+        if part_concurrency <= 1 {
+            for (index, length) in lengths.into_iter().enumerate() {
+                let number = index as i32 + 1;
+                let (receipt, elapsed) = wire_upload_part(
+                    conn,
+                    put_buf,
+                    bucket_index,
+                    key,
+                    &enc_id,
+                    number,
+                    seed,
+                    offset,
+                    length,
+                    send_crc32,
+                )
+                .await?;
+                offset += length;
+                times.push(elapsed);
+                parts.push(receipt);
+            }
+        } else {
+            let mut pending = JoinSet::new();
+            let mut idle_conns: Vec<(Conn, Vec<u8>)> = Vec::with_capacity(part_concurrency);
+            let run_parts = async {
+                for (index, length) in lengths.into_iter().enumerate() {
+                    let number = index as i32 + 1;
+                    let part_offset = offset;
+                    offset += length;
+                    let (mut pconn, mut pbuf) = match idle_conns.pop() {
+                        Some(pair) => pair,
+                        None => (Conn::new(wire.clone()).await?, Vec::new()),
+                    };
+                    let key_owned = key.to_owned();
+                    let enc_id_owned = enc_id.clone();
+                    pending.spawn(async move {
+                        let (receipt, elapsed) = wire_upload_part(
+                            &mut pconn,
+                            &mut pbuf,
+                            bucket_index,
+                            &key_owned,
+                            &enc_id_owned,
+                            number,
+                            seed,
+                            part_offset,
+                            length,
+                            send_crc32,
+                        )
+                        .await?;
+                        Ok::<_, anyhow::Error>((receipt, elapsed, pconn, pbuf))
+                    });
+                    if pending.len() == part_concurrency {
+                        let (receipt, elapsed, pconn, pbuf) = pending
+                            .join_next()
+                            .await
+                            .context("missing pending part")???;
+                        times.push(elapsed);
+                        parts.push(receipt);
+                        idle_conns.push((pconn, pbuf));
+                    }
+                }
+                while let Some(done) = pending.join_next().await {
+                    let (receipt, elapsed, pconn, pbuf) = done??;
+                    times.push(elapsed);
+                    parts.push(receipt);
+                    idle_conns.push((pconn, pbuf));
+                }
+                parts.sort_unstable_by_key(|p| p.part_number);
+                Ok::<_, anyhow::Error>(())
+            }
+            .await;
+            while pending.join_next().await.is_some() {}
+            run_parts?;
+        }
+
+        // 3. CompleteMultipartUpload
+        let mut complete_xml = Vec::with_capacity(parts.len() * 96 + 96);
+        complete_xml.extend_from_slice(
+            b"<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">",
+        );
+        for part in &parts {
+            complete_xml.extend_from_slice(b"<Part><ETag>");
+            crate::wire::s3xml::push_xml_escaped(&mut complete_xml, &part.etag);
+            let _ = write!(
+                complete_xml,
+                "</ETag><PartNumber>{}</PartNumber>",
+                part.part_number
+            );
+            if let Some(crc) = &part.crc32 {
+                complete_xml.extend_from_slice(b"<ChecksumCRC32>");
+                crate::wire::s3xml::push_xml_escaped(&mut complete_xml, crc);
+                complete_xml.extend_from_slice(b"</ChecksumCRC32>");
+            }
+            complete_xml.extend_from_slice(b"</Part>");
+        }
+        complete_xml.extend_from_slice(b"</CompleteMultipartUpload>");
+
+        let mut complete_query = String::with_capacity(enc_id.len() + 16);
+        complete_query.push_str("uploadId=");
+        complete_query.push_str(&enc_id);
+        xml_buf.clear();
+        conn.direct_raw(
+            bucket_index,
+            "POST",
+            false,
+            Some(key),
+            Some(&complete_query),
+            &[],
+            None,
+            &complete_xml,
+            None,
+            |_, _| Ok(()),
+            |chunk| {
+                xml_buf.extend_from_slice(chunk);
+                Ok(())
+            },
+        )
+        .await?;
+        crate::wire::s3xml::check_complete_multipart(&xml_buf)?;
+        Ok(d.size_for(n) as u64)
+    }
+    .await;
+
+    if result.is_err() {
+        let mut abort_query = String::with_capacity(enc_id.len() + 16);
+        abort_query.push_str("uploadId=");
+        abort_query.push_str(&enc_id);
+        if let Err(error) = conn
+            .direct_raw(
+                bucket_index,
+                "DELETE",
+                false,
+                Some(key),
+                Some(&abort_query),
+                &[],
+                None,
+                &[],
+                None,
+                |_, _| Ok(()),
+                |_| Ok(()),
+            )
+            .await
+        {
+            return result.context(format!("abort multipart upload: {error}"));
+        }
+    }
+    result
 }
 
 macro_rules! with_digest {
@@ -375,12 +894,45 @@ async fn request(
     load: crate::Load,
     first_byte: &mut Option<Instant>,
 ) -> Result<u64> {
-    let size_only = load.size_only;
-    if native(d, op)
+    if native_with_load(d, op, &load)
         && let Some(conn) = conn
     {
-        return wire_request(conn, d, op, (n, index), &load, first_byte).await;
+        let mut key_buf = String::with_capacity(96);
+        let mut put_buf = Vec::new();
+        return wire_request(
+            conn,
+            &mut key_buf,
+            &mut put_buf,
+            d,
+            op,
+            (n, index),
+            &load,
+            first_byte,
+        )
+        .await;
     }
+    Box::pin(sdk_request(
+        target,
+        conn,
+        d,
+        op,
+        (n, index),
+        load,
+        first_byte,
+    ))
+    .await
+}
+
+async fn sdk_request(
+    target: &Target,
+    conn: Option<&mut Conn>,
+    d: &Dataset,
+    op: Op,
+    (n, index): (u64, u64),
+    load: crate::Load,
+    first_byte: &mut Option<Instant>,
+) -> Result<u64> {
+    let size_only = load.size_only;
     let c = target
         .client
         .as_ref()
@@ -831,42 +1383,30 @@ fn part_lengths(dataset: &Dataset, n: u64) -> Vec<usize> {
     }
 }
 
-struct SeededPayload {
-    rng: fastrand::Rng,
-    last_block: [u8; 8],
-    pending: usize,
-}
+use crate::payload::{SeededPayload, ZERO_CHUNK};
 
 enum ReadPayload<'a> {
     Unchecked,
     LegacyKey(&'a [u8]),
-    Buffered(Vec<u8>),
     Zero,
-    Streamed(SeededPayload, Box<[u8]>),
+    Seeded(u64),
 }
 
 impl<'a> ReadPayload<'a> {
-    fn new(d: &'a Dataset, n: u64, size: usize, offset: usize, load: &crate::Load) -> Self {
+    fn new(d: &'a Dataset, n: u64, _size: usize, _offset: usize, load: &crate::Load) -> Self {
         if load.size_only {
             return Self::Unchecked;
         }
         if load.s3tester_legacy {
             return Self::LegacyKey(d.existing_objects[n as usize].key.as_bytes());
         }
-        if size <= PAYLOAD_CHUNK {
-            let mut expected = vec![0; size];
-            d.randomize_payload(d.seed ^ n, &mut expected);
-            return Self::Buffered(expected);
-        }
         if d.zero_payload {
             return Self::Zero;
         }
-        Self::Streamed(
-            SeededPayload::at(d.seed ^ n, offset),
-            vec![0; PAYLOAD_CHUNK].into_boxed_slice(),
-        )
+        Self::Seeded(d.seed ^ n)
     }
 
+    #[inline]
     fn matches(&mut self, offset: usize, chunk: &[u8]) -> bool {
         match self {
             Self::Unchecked => true,
@@ -877,47 +1417,8 @@ impl<'a> ReadPayload<'a> {
                     .enumerate()
                     .all(|(i, byte)| *byte == key[((offset + i) % S3TESTER_BLOCK) % key.len()])
             }
-            Self::Buffered(expected) => expected[offset..offset + chunk.len()] == *chunk,
-            Self::Zero => chunk.iter().all(|byte| *byte == 0),
-            Self::Streamed(generator, scratch) => chunk.chunks(scratch.len()).all(|piece| {
-                let expected = &mut scratch[..piece.len()];
-                generator.fill(expected);
-                expected == piece
-            }),
-        }
-    }
-}
-
-impl SeededPayload {
-    fn new(seed: u64) -> Self {
-        Self {
-            rng: fastrand::Rng::with_seed(seed),
-            last_block: [0; 8],
-            pending: 0,
-        }
-    }
-
-    fn at(seed: u64, offset: usize) -> Self {
-        const FASTRAND_2_5_WORD_STEP: u64 = 0x2d35_8dcc_aa6c_78a5;
-        let word = (offset / 8) as u64;
-        let mut payload = Self::new(seed.wrapping_add(word.wrapping_mul(FASTRAND_2_5_WORD_STEP)));
-        payload.fill(&mut [0; 8][..offset % 8]);
-        payload
-    }
-
-    fn fill(&mut self, data: &mut [u8]) {
-        let cached = self.pending.min(data.len());
-        let offset = self.last_block.len() - self.pending;
-        data[..cached].copy_from_slice(&self.last_block[offset..offset + cached]);
-        self.pending -= cached;
-        let remaining = &mut data[cached..];
-        let aligned_len = remaining.len() / 8 * 8;
-        let (blocks, tail) = remaining.split_at_mut(aligned_len);
-        self.rng.fill(blocks);
-        if !tail.is_empty() {
-            self.rng.fill(&mut self.last_block);
-            tail.copy_from_slice(&self.last_block[..tail.len()]);
-            self.pending = self.last_block.len() - tail.len();
+            Self::Zero => crate::payload::is_zero(chunk),
+            Self::Seeded(seed) => crate::payload::verify_at(*seed, offset, chunk),
         }
     }
 }
@@ -974,12 +1475,15 @@ impl Body for PartBody {
         if length == 0 {
             return Poll::Ready(None);
         }
-        let mut bytes = BytesMut::zeroed(length);
-        if let Some(payload) = &mut self.payload {
-            payload.fill(&mut bytes);
-        }
         self.remaining -= length;
-        Poll::Ready(Some(Ok(Frame::data(bytes.freeze()))))
+        let data = if let Some(payload) = &mut self.payload {
+            let mut bytes = BytesMut::zeroed(length);
+            payload.fill(&mut bytes);
+            bytes.freeze()
+        } else {
+            Bytes::from_static(&ZERO_CHUNK[..length])
+        };
+        Poll::Ready(Some(Ok(Frame::data(data))))
     }
 
     fn size_hint(&self) -> SizeHint {
@@ -1001,7 +1505,7 @@ impl PartSignature {
         mut length: usize,
         checksum: Option<integrity::Checksum>,
     ) -> Result<(Self, Option<(integrity::Checksum, String)>)> {
-        let mut sha = Sha256::new();
+        let mut sha = aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256);
         let mut extra = checksum
             .filter(|value| *value != integrity::Checksum::Sha256)
             .map(|value| {
@@ -1025,16 +1529,16 @@ impl PartSignature {
             }
             length -= chunk;
         }
-        let sha = sha.finalize();
+        let sha = sha.finish();
         let checksum = checksum.map(|algorithm| {
             let value = if let Some(extra) = extra {
                 STANDARD.encode(extra.finalize())
             } else {
-                STANDARD.encode(sha)
+                STANDARD.encode(sha.as_ref())
             };
             (algorithm, value)
         });
-        Ok((Self(crate::wire::hex(&sha)), checksum))
+        Ok((Self(crate::wire::hex(sha.as_ref())), checksum))
     }
 }
 
@@ -1472,7 +1976,7 @@ enum Backend {
 }
 
 enum Connection {
-    S3(Option<Conn>),
+    S3(Option<Box<Conn>>),
     Iceberg(HttpConnection),
 }
 
@@ -1696,11 +2200,13 @@ pub async fn measure(
                 (Op::Put, mix.put),
                 (Op::Range, mix.range),
                 (Op::Stat, mix.stat),
+                (Op::Delete, mix.delete),
+                (Op::List, mix.list),
             ]
             .into_iter()
-            .any(|(op, weight)| weight > 0 && native(&d, op)),
+            .any(|(op, weight)| weight > 0 && native_with_load(&d, op, &load)),
             Op::Snowball | Op::Fanout => true,
-            _ => native(&d, op),
+            _ => native_with_load(&d, op, &load),
         };
     let uses_sdk = match op {
         op if op.is_catalog() => op == Op::CatalogAppend,
@@ -1708,12 +2214,14 @@ pub async fn measure(
         _ if sdk_only || d.has_managed_encryption() || d.sse_c => true,
         Op::Mixed => {
             load.live_keys.is_some()
-                || mix.list != 0
-                || mix.delete != 0
-                || (mix.put != 0 && !native(&d, Op::Put))
-                || (mix.get != 0 && !native(&d, Op::Get))
+                || (mix.list != 0 && !native_with_load(&d, Op::List, &load))
+                || (mix.delete != 0 && !native_with_load(&d, Op::Delete, &load))
+                || (mix.put != 0 && !native_with_load(&d, Op::Put, &load))
+                || (mix.get != 0 && !native_with_load(&d, Op::Get, &load))
+                || (mix.range != 0 && !native_with_load(&d, Op::Range, &load))
+                || (mix.stat != 0 && !native_with_load(&d, Op::Stat, &load))
         }
-        _ => !native(&d, op),
+        _ => !native_with_load(&d, op, &load),
     };
     let client = if uses_sdk {
         Some(client.get_or_try_init(|| d.client()).await?)
@@ -1793,19 +2301,42 @@ pub async fn measure(
             let d = d.clone();
             let targets = targets.clone();
             seeds.spawn(async move {
+                let mut seed_conn = match &targets[0].backend {
+                    Backend::S3(Some(wire)) if native(&d, Op::Put) => {
+                        Some(Conn::new(wire.clone()).await?)
+                    }
+                    _ => None,
+                };
+                let mut key_buf = String::with_capacity(96);
+                let mut put_buf = Vec::new();
                 for slot in (worker..local_keys).step_by(worker_count as usize) {
                     let n = slot * shards + shard;
-                    request(
-                        &targets[0],
-                        None,
-                        &d,
-                        Op::Put,
-                        (n, n),
-                        crate::Load::default(),
-                        &mut None,
-                    )
-                    .await
-                    .with_context(|| format!("seed live key {}", d.key(n)))?;
+                    if let Some(conn) = &mut seed_conn {
+                        wire_request(
+                            conn,
+                            &mut key_buf,
+                            &mut put_buf,
+                            &d,
+                            Op::Put,
+                            (n, n),
+                            &crate::Load::default(),
+                            &mut None,
+                        )
+                        .await
+                        .with_context(|| format!("seed live key {}", d.key(n)))?;
+                    } else {
+                        request(
+                            &targets[0],
+                            None,
+                            &d,
+                            Op::Put,
+                            (n, n),
+                            crate::Load::default(),
+                            &mut None,
+                        )
+                        .await
+                        .with_context(|| format!("seed live key {}", d.key(n)))?;
+                    }
                 }
                 Ok::<_, anyhow::Error>(())
             });
@@ -1928,6 +2459,8 @@ pub async fn measure(
         workers.spawn(async move {
             use std::io::Write;
             let mut stop = crate::STOP.subscribe();
+            let mut stopped_watch = stop.clone();
+            let mut stopped_fut = std::pin::pin!(stopped_watch.wait_for(|s| *s));
             let mut stable = autoterm.as_ref().map(|control| control.stable.subscribe());
             let mut connections: Vec<Connection> = targets
                 .iter()
@@ -1937,7 +2470,7 @@ pub async fn measure(
                 })
                 .collect();
             if let Backend::S3(Some(wire)) = &targets[0].backend {
-                connections[0] = Connection::S3(Some(Conn::new(wire.clone()).await?));
+                connections[0] = Connection::S3(Some(Box::new(Conn::new(wire.clone()).await?)));
             }
             let mut endpoint_counts = if multiple_endpoints {
                 vec![EndpointCounts::default(); targets.len()]
@@ -1979,6 +2512,8 @@ pub async fn measure(
             let mut hist = Histogram::<u64>::new(3)?;
             let mut operations = OperationLatencies::default();
             let mut part_times = Vec::new();
+            let mut key_buf = String::with_capacity(96);
+            let mut put_buf = Vec::new();
             let mut first_bytes = load
                 .first_metric()
                 .map(|_| Histogram::<u64>::new(3))
@@ -2202,175 +2737,264 @@ pub async fn measure(
                 let mut first_byte = None;
                 let dispatched = (trace.is_some() && load.rate.is_some()).then(Instant::now);
                 let previous_injected = tally.injected;
-                let request = async {
-                    if operation == Op::MultipartPut {
-                        part_times.clear();
-                        multipart(
-                            target.client.as_ref().context("missing multipart client")?,
+                let response = if operation == Op::MultipartPut
+                    && load.ycsb.is_none()
+                    && versions.is_none()
+                    && target.observer.is_none()
+                    && load.fault.is_none()
+                    && load.read_retries.unwrap_or(0) == 0
+                    && native_with_load(&d, Op::MultipartPut, &load)
+                    && let (Backend::S3(Some(wire)), Connection::S3(connection)) =
+                        (&target.backend, &mut connections[endpoint])
+                {
+                    part_times.clear();
+                    let work = Box::pin(async {
+                        let conn = match connection {
+                            Some(conn) => conn.as_mut(),
+                            None => connection
+                                .insert(Box::new(Box::pin(Conn::new(wire.clone())).await?))
+                                .as_mut(),
+                        };
+                        wire_multipart(
+                            conn,
+                            wire,
+                            &mut key_buf,
+                            &mut put_buf,
                             &d,
                             n,
-                            &d.key(n),
                             load.part_concurrency.unwrap_or(1) as usize,
-                            &target.label,
                             &mut part_times,
                         )
                         .await
-                    } else if let Some(profile) = load.ycsb {
-                        profile
-                            .request(
-                                target.client.as_ref().context("missing YCSB client")?,
-                                &d,
-                                operation,
-                                n,
-                                index,
-                            )
-                            .await
-                    } else if let Some(versions) = &mut versions {
-                        versions
-                            .request(
-                                target.client.as_ref().unwrap(),
-                                &d,
-                                operation,
-                                selected,
-                                index,
-                                load.size_only,
-                            )
-                            .await
-                    } else if let Some(observer) = &target.observer {
-                        crate::checks::atomic(
-                            target.client.as_ref().unwrap(),
-                            observer,
-                            &d,
-                            n,
-                            index,
-                            load.atomic_overlap
-                                .then_some(load.atomic_rounds.unwrap_or(1)),
-                            targets
-                                .iter()
-                                .filter(|peer| {
-                                    peer.label
-                                        != d.observe_endpoint
-                                            .as_ref()
-                                            .unwrap_or(&target.label)
-                                            .as_str()
-                                })
-                                .map(|peer| (peer.label.as_str(), peer.client.as_ref().unwrap())),
-                        )
+                    });
+                    if let Some(timeout) = request_timeout {
+                        unless_stopped(&mut stop, async {
+                            tokio::time::timeout(timeout, work)
+                                .await
+                                .context("request timed out")?
+                        })
                         .await
                     } else {
-                        match (&target.backend, &mut connections[endpoint]) {
-                            (Backend::Iceberg(catalog), Connection::Iceberg(connection))
-                                if operation == Op::CatalogAppend =>
-                            {
-                                catalog
-                                    .append(
-                                        connection,
-                                        target.client.as_ref().unwrap(),
-                                        n,
-                                        crate::snapshot::Append {
-                                            phase: trace_id,
-                                            index,
-                                            files: crate::snapshot::Files {
-                                                rows: load.rows_per_file.unwrap_or(1024),
-                                                count: load.files_per_commit.unwrap_or(1),
-                                            },
-                                            retries: load.commit_retries.unwrap_or(3),
-                                        },
-                                        &mut tally.retried,
-                                    )
+                        unless_stopped(&mut stop, work).await
+                    }
+                } else if operation != Op::MultipartPut
+                    && load.ycsb.is_none()
+                    && versions.is_none()
+                    && target.observer.is_none()
+                    && load.fault.is_none()
+                    && load.range_concurrency.is_none()
+                    && load.read_retries.unwrap_or(0) == 0
+                    && native_with_load(&d, operation, &load)
+                    && let (Backend::S3(Some(wire)), Connection::S3(connection)) =
+                        (&target.backend, &mut connections[endpoint])
+                {
+                    let work = async {
+                        let conn = match connection {
+                            Some(conn) => conn.as_mut(),
+                            None => connection
+                                .insert(Box::new(Box::pin(Conn::new(wire.clone())).await?))
+                                .as_mut(),
+                        };
+                        wire_request(
+                            conn,
+                            &mut key_buf,
+                            &mut put_buf,
+                            &d,
+                            operation,
+                            (n, index),
+                            &load,
+                            &mut first_byte,
+                        )
+                        .await
+                    };
+                    if let Some(timeout) = request_timeout {
+                        tokio::select! {
+                            biased;
+                            _ = &mut stopped_fut => None,
+                            out = async {
+                                tokio::time::timeout(timeout, work)
                                     .await
-                            }
-                            (Backend::Iceberg(catalog), Connection::Iceberg(connection)) => {
-                                catalog
-                                    .request(
-                                        connection,
-                                        operation,
-                                        n,
-                                        index,
-                                        trace_id,
-                                        load.require_scan_files,
-                                    )
-                                    .await
-                            }
-                            (Backend::S3(wire), Connection::S3(connection)) => {
-                                let mut retries = load.read_retries.unwrap_or(0);
-                                let mut delay =
-                                    Duration::from_millis(load.retry_delay_ms.unwrap_or(20));
-                                loop {
-                                    first_byte = None;
-                                    let mut attempt = load;
-                                    attempt.fault = load.injected(index, retries);
-                                    let result = async {
-                                        if let Some(fault) = attempt.fault {
-                                            tally.injected += 1;
-                                            if fault == crate::fault::Fault::Reset {
-                                                *connection = None;
-                                            }
-                                            fault.inject().await?;
-                                        }
-                                        if let Some(parts) = attempt.range_concurrency {
-                                            return parallel_get(
-                                                target,
-                                                &d,
-                                                (n, index),
-                                                attempt,
-                                                parts,
-                                                &mut first_byte,
-                                            )
-                                            .await;
-                                        }
-                                        if connection.is_none()
-                                            && let Some(wire) = wire
-                                        {
-                                            *connection = Some(Conn::new(wire.clone()).await?);
-                                        }
-                                        request(
-                                            target,
-                                            connection.as_mut(),
-                                            &d,
-                                            operation,
-                                            (n, index),
-                                            attempt,
-                                            &mut first_byte,
-                                        )
-                                        .await
-                                    }
-                                    .await;
-                                    if retries == 0
-                                        || !result.as_ref().is_err_and(crate::retry::eligible)
-                                    {
-                                        break result;
-                                    }
-                                    let retry_at = Instant::now() + delay;
-                                    if deadline.is_some_and(|end| retry_at >= end) {
-                                        break result;
-                                    }
-                                    tokio::time::sleep_until(retry_at.into()).await;
-                                    if deadline.is_some_and(|end| Instant::now() >= end) {
-                                        break result;
-                                    }
-                                    delay = (delay * 2).min(Duration::from_secs(60));
-                                    retries -= 1;
-                                    tally.retried += 1;
-                                }
-                            }
-                            _ => unreachable!(),
+                                    .context("request timed out")?
+                            } => Some(out),
+                        }
+                    } else {
+                        tokio::select! {
+                            biased;
+                            _ = &mut stopped_fut => None,
+                            out = work => Some(out),
                         }
                     }
-                };
-                let response = unless_stopped(
-                    &mut stop,
-                    std::pin::pin!(async {
-                        if let Some(timeout) = request_timeout {
+                } else {
+                    let request = Box::pin(async {
+                        if operation == Op::MultipartPut {
+                            part_times.clear();
+                            multipart(
+                                target.client.as_ref().context("missing multipart client")?,
+                                &d,
+                                n,
+                                &d.key(n),
+                                load.part_concurrency.unwrap_or(1) as usize,
+                                &target.label,
+                                &mut part_times,
+                            )
+                            .await
+                        } else if let Some(profile) = load.ycsb {
+                            profile
+                                .request(
+                                    target.client.as_ref().context("missing YCSB client")?,
+                                    &d,
+                                    operation,
+                                    n,
+                                    index,
+                                )
+                                .await
+                        } else if let Some(versions) = &mut versions {
+                            versions
+                                .request(
+                                    target.client.as_ref().unwrap(),
+                                    &d,
+                                    operation,
+                                    selected,
+                                    index,
+                                    load.size_only,
+                                )
+                                .await
+                        } else if let Some(observer) = &target.observer {
+                            crate::checks::atomic(
+                                target.client.as_ref().unwrap(),
+                                observer,
+                                &d,
+                                n,
+                                index,
+                                load.atomic_overlap
+                                    .then_some(load.atomic_rounds.unwrap_or(1)),
+                                targets
+                                    .iter()
+                                    .filter(|peer| {
+                                        peer.label
+                                            != d.observe_endpoint
+                                                .as_ref()
+                                                .unwrap_or(&target.label)
+                                                .as_str()
+                                    })
+                                    .map(|peer| {
+                                        (peer.label.as_str(), peer.client.as_ref().unwrap())
+                                    }),
+                            )
+                            .await
+                        } else {
+                            match (&target.backend, &mut connections[endpoint]) {
+                                (Backend::Iceberg(catalog), Connection::Iceberg(connection))
+                                    if operation == Op::CatalogAppend =>
+                                {
+                                    catalog
+                                        .append(
+                                            connection,
+                                            target.client.as_ref().unwrap(),
+                                            n,
+                                            crate::snapshot::Append {
+                                                phase: trace_id,
+                                                index,
+                                                files: crate::snapshot::Files {
+                                                    rows: load.rows_per_file.unwrap_or(1024),
+                                                    count: load.files_per_commit.unwrap_or(1),
+                                                },
+                                                retries: load.commit_retries.unwrap_or(3),
+                                            },
+                                            &mut tally.retried,
+                                        )
+                                        .await
+                                }
+                                (Backend::Iceberg(catalog), Connection::Iceberg(connection)) => {
+                                    catalog
+                                        .request(
+                                            connection,
+                                            operation,
+                                            n,
+                                            index,
+                                            trace_id,
+                                            load.require_scan_files,
+                                        )
+                                        .await
+                                }
+                                (Backend::S3(wire), Connection::S3(connection)) => {
+                                    let mut retries = load.read_retries.unwrap_or(0);
+                                    let mut delay =
+                                        Duration::from_millis(load.retry_delay_ms.unwrap_or(20));
+                                    loop {
+                                        first_byte = None;
+                                        let mut attempt = load;
+                                        attempt.fault = load.injected(index, retries);
+                                        let result = async {
+                                            if let Some(fault) = attempt.fault {
+                                                tally.injected += 1;
+                                                if fault == crate::fault::Fault::Reset {
+                                                    *connection = None;
+                                                }
+                                                fault.inject().await?;
+                                            }
+                                            if let Some(parts) = attempt.range_concurrency {
+                                                return parallel_get(
+                                                    target,
+                                                    &d,
+                                                    (n, index),
+                                                    attempt,
+                                                    parts,
+                                                    &mut first_byte,
+                                                )
+                                                .await;
+                                            }
+                                            if connection.is_none()
+                                                && let Some(wire) = wire
+                                            {
+                                                *connection =
+                                                    Some(Box::new(Conn::new(wire.clone()).await?));
+                                            }
+                                            request(
+                                                target,
+                                                connection.as_deref_mut(),
+                                                &d,
+                                                operation,
+                                                (n, index),
+                                                attempt,
+                                                &mut first_byte,
+                                            )
+                                            .await
+                                        }
+                                        .await;
+                                        if retries == 0
+                                            || !result.as_ref().is_err_and(crate::retry::eligible)
+                                        {
+                                            break result;
+                                        }
+                                        let retry_at = Instant::now() + delay;
+                                        if deadline.is_some_and(|end| retry_at >= end) {
+                                            break result;
+                                        }
+                                        tokio::time::sleep_until(retry_at.into()).await;
+                                        if deadline.is_some_and(|end| Instant::now() >= end) {
+                                            break result;
+                                        }
+                                        delay = (delay * 2).min(Duration::from_secs(60));
+                                        retries -= 1;
+                                        tally.retried += 1;
+                                    }
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                    });
+                    if let Some(timeout) = request_timeout {
+                        unless_stopped(&mut stop, async {
                             tokio::time::timeout(timeout, request)
                                 .await
                                 .context("request timed out")?
-                        } else {
-                            request.await
-                        }
-                    }),
-                )
-                .await;
+                        })
+                        .await
+                    } else {
+                        unless_stopped(&mut stop, request).await
+                    }
+                };
                 if let Some(counts) = &in_flight {
                     let mut counts = counts.lock().unwrap();
                     counts[endpoint].0 -= 1;
@@ -2521,7 +3145,9 @@ pub async fn measure(
                         });
                     }
                 }
-                available = Instant::now();
+                if load.rate.is_some() {
+                    available = Instant::now();
+                }
             }
             if let Some(trace) = trace {
                 trace.finish()?;

@@ -36,6 +36,8 @@ hyper = { version = "1", features = ["client", "server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body = "1"
 http-body-util = "0.1"
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "alloc"] }
+crc-fast = "1"
 sha1 = "0.11"
 sha2 = "0.11"
 hmac = "0.13"
@@ -54,3 +56,7 @@ roxmltree = "0.21"
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 multer = "3"
 nix = { version = "0.32", features = ["signal"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
