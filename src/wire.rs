@@ -29,7 +29,6 @@ use tokio_rustls::TlsConnector;
 
 const EMPTY_SHA256_HEX: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const COALESCE_BODY_LIMIT: usize = 16 * 1024;
-const OFFLOAD_HASH_LIMIT: usize = 64 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct Wire {
@@ -456,7 +455,7 @@ impl Conn {
         buf: &mut Vec<u8>,
         size: usize,
     ) -> Result<Option<String>> {
-        if size < OFFLOAD_HASH_LIMIT || self.credentials.is_none() || self.wire.signature_v2 {
+        if size < offload_hash_limit() || self.credentials.is_none() || self.wire.signature_v2 {
             return Ok(None);
         }
         offload_hash(&self.wire.hashers, buf, size).await.map(Some)
@@ -1127,6 +1126,22 @@ fn form_field(body: &mut Vec<u8>, boundary: &str, name: &str, value: &[u8]) {
     body.extend_from_slice(header.as_bytes());
     body.extend_from_slice(value);
     body.extend_from_slice(b"\r\n");
+}
+
+/// Smallest body worth hashing on another thread. With SHA instructions the handoff costs more than
+/// it saves on smaller bodies: 64 KiB PUTs were 9% slower.
+fn offload_hash_limit() -> usize {
+    #[cfg(target_arch = "x86_64")]
+    let sha_instructions = std::arch::is_x86_feature_detected!("sha");
+    #[cfg(target_arch = "aarch64")]
+    let sha_instructions = std::arch::is_aarch64_feature_detected!("sha2");
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    let sha_instructions = false;
+    if sha_instructions {
+        256 * 1024
+    } else {
+        64 * 1024
+    }
 }
 
 /// Without CPU support for SHA-256, hashing 8 MiB takes tens of milliseconds, even with AWS-LC's
