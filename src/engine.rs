@@ -528,34 +528,33 @@ async fn wire_upload_part(
     if buf.len() < length {
         buf.resize(length, 0);
     }
-    let data = &mut buf[..length];
-    let mut sha_ctx = aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256);
-    let mut crc_ctx =
-        send_crc32.then(|| crc_fast::Digest::new(crc_fast::CrcAlgorithm::Crc32IsoHdlc));
-    // Tile generate + SHA-256 + CRC32 in 64 KiB L1/L2-hot slices to avoid 3x DRAM passes.
-    let mut tile_off = 0usize;
-    while tile_off < length {
-        let tile_end = (tile_off + PAYLOAD_CHUNK).min(length);
-        let tile = &mut data[tile_off..tile_end];
-        if let Some(seed) = seed {
-            crate::payload::fill_at(seed, offset + tile_off, tile);
-        }
-        sha_ctx.update(tile);
-        if let Some(crc) = &mut crc_ctx {
-            crc.update(tile);
-        }
-        tile_off = tile_end;
-    }
-    let sha = sha_ctx.finish();
-    let mut sha_hex = [0u8; 64];
-    crate::wire::encode_hex_32(sha.as_ref(), &mut sha_hex);
-    let sha_str = std::str::from_utf8(&sha_hex).unwrap();
+    let (sha_hex, crc) = conn
+        .prepare_part(buf, length, move |data| {
+            let mut sha = aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256);
+            let mut crc =
+                send_crc32.then(|| crc_fast::Digest::new(crc_fast::CrcAlgorithm::Crc32IsoHdlc));
+            // Tile generate + SHA-256 + CRC32 in 64 KiB L1/L2-hot slices to avoid 3x DRAM passes.
+            for (index, tile) in data.chunks_mut(PAYLOAD_CHUNK).enumerate() {
+                if let Some(seed) = seed {
+                    crate::payload::fill_at(seed, offset + index * PAYLOAD_CHUNK, tile);
+                }
+                sha.update(tile);
+                if let Some(crc) = &mut crc {
+                    crc.update(tile);
+                }
+            }
+            (
+                crate::wire::hex(sha.finish().as_ref()),
+                crc.map(|crc| crc.finalize() as u32),
+            )
+        })
+        .await?;
+    let data = &buf[..length];
 
     let mut crc_b64 = String::new();
     let extra_arr: [(&str, &str); 1];
-    let extra: &[(&str, &str)] = if let Some(crc) = crc_ctx {
-        let val = crc.finalize() as u32;
-        STANDARD.encode_string(val.to_be_bytes(), &mut crc_b64);
+    let extra: &[(&str, &str)] = if let Some(crc) = crc {
+        STANDARD.encode_string(crc.to_be_bytes(), &mut crc_b64);
         extra_arr = [("x-amz-checksum-crc32", crc_b64.as_str())];
         &extra_arr
     } else {
@@ -577,7 +576,7 @@ async fn wire_upload_part(
         extra,
         None,
         data,
-        Some(sha_str),
+        Some(&sha_hex),
         |head, hbuf| {
             etag = Some(
                 head.slice(hbuf, head.etag)

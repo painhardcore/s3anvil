@@ -458,7 +458,23 @@ impl Conn {
         if size < offload_hash_limit() || self.credentials.is_none() || self.wire.signature_v2 {
             return Ok(None);
         }
-        offload_hash(&self.wire.hashers, buf, size).await.map(Some)
+        let sha256 = |body: &mut [u8]| hex(digest::digest(&digest::SHA256, body).as_ref());
+        offload(&self.wire.hashers, buf, size, sha256)
+            .await
+            .map(Some)
+    }
+
+    /// Generate and hash an upload part in `buf[..size]`, on another thread when it is large.
+    pub async fn prepare_part<T: Send + 'static>(
+        &self,
+        buf: &mut Vec<u8>,
+        size: usize,
+        work: impl FnOnce(&mut [u8]) -> T + Send + 'static,
+    ) -> Result<T> {
+        if size < offload_hash_limit() {
+            return Ok(work(&mut buf[..size]));
+        }
+        offload(&self.wire.hashers, buf, size, work).await
     }
 
     /// Execute an arbitrary S3 HTTP/1.1 request (object, bucket-root list, or multipart) directly on the TCP/TLS stream.
@@ -1129,7 +1145,7 @@ fn form_field(body: &mut Vec<u8>, boundary: &str, name: &str, value: &[u8]) {
 }
 
 /// Smallest body worth hashing on another thread. With SHA instructions the handoff costs more than
-/// it saves on smaller bodies: 64 KiB PUTs were 9% slower.
+/// it saves on smaller bodies: 64 KiB PUTs took about 30% more CPU.
 fn offload_hash_limit() -> usize {
     #[cfg(target_arch = "x86_64")]
     let sha_instructions = std::arch::is_x86_feature_detected!("sha");
@@ -1150,19 +1166,24 @@ fn offload_hash_limit() -> usize {
 ///
 /// The thread borrows `buf` by taking it, which avoids a copy. If the request is cancelled
 /// meanwhile, `buf` stays empty and the next upload allocates a new one.
-async fn offload_hash(hashers: &Arc<Semaphore>, buf: &mut Vec<u8>, size: usize) -> Result<String> {
+async fn offload<T: Send + 'static>(
+    hashers: &Arc<Semaphore>,
+    buf: &mut Vec<u8>,
+    size: usize,
+    work: impl FnOnce(&mut [u8]) -> T + Send + 'static,
+) -> Result<T> {
     // A started hash can't be cancelled. Holding the permit until it ends keeps requests that time
     // out from piling up bodies.
     let permit = hashers.clone().acquire_owned().await?;
-    let body = std::mem::take(buf);
-    let (body, hash) = tokio::task::spawn_blocking(move || {
+    let mut body = std::mem::take(buf);
+    let (body, output) = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let hash = hex(digest::digest(&digest::SHA256, &body[..size]).as_ref());
-        (body, hash)
+        let output = work(&mut body[..size]);
+        (body, output)
     })
     .await?;
     *buf = body;
-    Ok(hash)
+    Ok(output)
 }
 
 #[inline]
@@ -1255,12 +1276,13 @@ mod tests {
     #[tokio::test]
     async fn offloaded_hashes_return_the_buffer_and_do_not_queue_bodies() {
         use sha2::{Digest, Sha256};
+        let sha256 = |body: &mut [u8]| hex(&Sha256::digest(body));
         let hashers = Arc::new(Semaphore::new(1));
         // The buffer can be longer than the object, after a larger upload.
         let mut buf = (0..=255).cycle().take(1_048_577).collect::<Vec<u8>>();
         let original = buf.clone();
         for size in [65_536, 1_048_577] {
-            let hash = offload_hash(&hashers, &mut buf, size).await.unwrap();
+            let hash = offload(&hashers, &mut buf, size, sha256).await.unwrap();
             assert_eq!(
                 hash,
                 hex(&Sha256::digest(&original[..size])),
@@ -1269,10 +1291,10 @@ mod tests {
             assert!(buf == original, "the upload buffer changed");
         }
         let busy = hashers.clone().acquire_owned().await.unwrap();
-        let waiting = offload_hash(&hashers, &mut buf, 65_536);
+        let waiting = offload(&hashers, &mut buf, 65_536, sha256);
         let timeout = tokio::time::timeout(Duration::from_millis(10), waiting);
         assert!(timeout.await.is_err() && buf == original);
         drop(busy);
-        offload_hash(&hashers, &mut buf, 65_536).await.unwrap();
+        offload(&hashers, &mut buf, 65_536, sha256).await.unwrap();
     }
 }

@@ -3,8 +3,8 @@ title: Generate more load
 description: Use several processes or machines when one CPU core isn't enough.
 ---
 
-One s3anvil process uses one CPU core, plus the others to hash large PUT bodies: from 64 KiB, or
-from 256 KiB on CPUs with SHA instructions. When a core is full, add agents.
+One s3anvil process uses one CPU core, plus the others to hash large PUT bodies and multipart
+parts: from 64 KiB, or from 256 KiB on CPUs with SHA instructions. When a core is full, add agents.
 
 ## More cores on one machine
 
