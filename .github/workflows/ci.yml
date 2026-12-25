@@ -40,7 +40,7 @@ jobs:
         env:
           S3ANVIL_BIN: ${{ github.workspace }}/target/release/s3anvil
         run: |
-          for test in objelith live warp_yaml scheduled trace replay multipart checksums report preview restore cosbench cosbench_driver warp_compare; do
+          for test in objelith live warp_yaml scheduled trace replay connections multipart checksums report preview restore cosbench cosbench_driver warp_compare; do
             echo "::group::$test"
             python3 "tests/$test.py"
             echo "::endgroup::"

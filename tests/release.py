@@ -28,7 +28,7 @@ def main():
     run("cargo", "build", "--release", "--locked")
     with tempfile.TemporaryDirectory(prefix="release-", dir=target) as scratch:
         env["TMPDIR"] = scratch
-        for fixture in ("netbench", "cycles", "objelith", "live", "assignment", "ycsb", "versions", "resilience", "scheduled", "trace", "replay", "checksums", "multipart", "warp_yaml", "preview", "warp_compare", "web_identity", "silo", "restore", "tier_restore", "report", "iceberg_rest",
+        for fixture in ("netbench", "cycles", "objelith", "live", "assignment", "ycsb", "versions", "resilience", "scheduled", "trace", "replay", "checksums", "connections", "multipart", "warp_yaml", "preview", "warp_compare", "web_identity", "silo", "restore", "tier_restore", "report", "iceberg_rest",
                         "directory_bucket", "full_disk", "cosbench", "cosbench_driver"):
             run(sys.executable, f"tests/{fixture}.py")
         run(iceberg_python, "tests/iceberg_data.py")

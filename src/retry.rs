@@ -61,6 +61,7 @@ pub fn eligible(error: &Error) -> bool {
                         io::ErrorKind::ConnectionReset
                             | io::ErrorKind::ConnectionAborted
                             | io::ErrorKind::BrokenPipe
+                            | io::ErrorKind::UnexpectedEof
                             | io::ErrorKind::TimedOut
                     )
                 })

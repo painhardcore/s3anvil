@@ -50,7 +50,9 @@ impl Checksum {
         };
         let value = match self {
             Self::Md5 | Self::Md5cs => STANDARD.encode(Md5::digest(data)),
-            Self::Sha512 => STANDARD.encode(sha2::Sha512::digest(data)),
+            Self::Sha512 => {
+                STANDARD.encode(aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA512, data))
+            }
             Self::Xxh64 => STANDARD.encode(xxh64(data, 0).to_be_bytes()),
             Self::Xxh3 => STANDARD.encode(xxh3_64(data).to_be_bytes()),
             Self::Xxh128 => STANDARD.encode(xxh3_128(data).to_be_bytes()),

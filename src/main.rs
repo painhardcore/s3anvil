@@ -20,6 +20,7 @@ mod keys;
 mod live;
 mod metrics;
 mod netbench;
+mod payload;
 mod profile;
 mod range;
 mod replay;
@@ -1792,29 +1793,52 @@ impl Dataset {
 
     fn randomize_payload(&self, seed: u64, bytes: &mut [u8]) {
         if !self.zero_payload {
-            fastrand::Rng::with_seed(seed).fill(bytes);
+            payload::fill(seed, bytes);
         }
     }
 
     fn key(&self, n: u64) -> String {
+        let mut out = String::with_capacity(self.id.len() + 32);
+        self.write_key_into(n, &mut out);
+        out
+    }
+
+    fn write_key_into(&self, n: u64, out: &mut String) {
+        out.clear();
         if self.read_only() {
-            return self.existing_objects[n as usize].key.clone();
+            out.push_str(&self.existing_objects[n as usize].key);
+            return;
         }
         use std::fmt::Write;
-        let mut key = self.prefix();
+        out.push_str("s3anvil/");
+        out.push_str(&self.id);
+        out.push('/');
         if let Some(phase) = self.write_phase {
-            write!(key, "writes/{phase}/").unwrap();
+            write!(out, "writes/{phase}/").unwrap();
         }
         if let Some(workers) = self.worker_prefixes {
-            write!(key, "{:04x}/", n % u64::from(workers)).unwrap();
+            let prefix = (n % u64::from(workers)) as u16;
+            const HEX: &[u8; 16] = b"0123456789abcdef";
+            let digits = [
+                HEX[((prefix >> 12) & 0xf) as usize],
+                HEX[((prefix >> 8) & 0xf) as usize],
+                HEX[((prefix >> 4) & 0xf) as usize],
+                HEX[(prefix & 0xf) as usize],
+                b'/',
+            ];
+            out.push_str(std::str::from_utf8(&digits).unwrap());
         }
         if let Some(pattern) = &self.key_pattern {
             let index = format!("{n:0width$}", width = usize::from(pattern.width));
-            key.push_str(&pattern.template.replace("{index}", &index));
+            out.push_str(&pattern.template.replace("{index}", &index));
         } else {
-            write!(key, "{n:016x}").unwrap();
+            const HEX: &[u8; 16] = b"0123456789abcdef";
+            let mut buf = [0u8; 16];
+            for (i, slot) in buf.iter_mut().enumerate() {
+                *slot = HEX[((n >> ((15 - i) * 4)) & 0xf) as usize];
+            }
+            out.push_str(std::str::from_utf8(&buf).unwrap());
         }
-        key
     }
 
     fn key_index(&self, name: &str) -> Result<u64> {

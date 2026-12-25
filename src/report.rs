@@ -636,7 +636,7 @@ pub fn compare(a: ResultFile, b: ResultFile, limits: CompareLimits) -> Result<()
         "baseline_ops_s": a_rate, "candidate_ops_s": b_rate, "throughput_ratio": rate_ratio,
         "baseline_p95_us": a_hist.value_at_quantile(0.95), "candidate_p95_us": b_hist.value_at_quantile(0.95),
         "baseline_p99_us": a_p99, "candidate_p99_us": b_p99,
-        "p99_ratio": (a_p99 != 0).then(|| b_p99 as f64 / a_p99 as f64),
+        "p99_ratio": (a_p99 != 0).then_some(b_p99 as f64 / a_p99 as f64),
         "workload_settings_checked": a.workload_fingerprint.is_some() && b.workload_fingerprint.is_some(),
     });
     let compare_samples = |before: &Histogram<u64>, after: &Histogram<u64>| {
@@ -645,7 +645,7 @@ pub fn compare(a: ResultFile, b: ResultFile, limits: CompareLimits) -> Result<()
         serde_json::json!({
             "baseline_samples": before.len(), "candidate_samples": after.len(),
             "baseline_p99_us": baseline, "candidate_p99_us": candidate,
-            "p99_ratio": (baseline != 0).then(|| candidate as f64 / baseline as f64),
+            "p99_ratio": (baseline != 0).then_some(candidate as f64 / baseline as f64),
         })
     };
     let mut by_op = BTreeMap::new();
