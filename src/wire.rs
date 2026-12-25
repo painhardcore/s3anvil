@@ -2,6 +2,7 @@ pub mod options;
 use crate::Dataset;
 use anyhow::{Context, Result};
 use aws_config::default_provider::credentials::DefaultCredentialsChain;
+use aws_lc_rs::digest;
 use aws_sdk_s3::config::{Credentials, ProvideCredentials, Region, SharedCredentialsProvider};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use bytes::Bytes;
@@ -18,7 +19,7 @@ use std::{
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
-    sync::Mutex,
+    sync::{Mutex, Semaphore},
 };
 use tokio_rustls::TlsConnector;
 
@@ -30,6 +31,7 @@ pub struct Wire {
     cache_reads: bool,
     signature_v2: bool,
     options: options::Options,
+    hashers: Arc<Semaphore>,
 }
 
 struct Authentication {
@@ -92,6 +94,9 @@ impl Wire {
                 .then(options::Options::read)
                 .transpose()?
                 .unwrap_or_default(),
+            hashers: Arc::new(Semaphore::new(
+                std::thread::available_parallelism().map_or(1, usize::from),
+            )),
         })
     }
 
@@ -424,8 +429,9 @@ impl Conn {
             return self.exchange(bucket, read.request.clone()).await;
         }
         let path = format!("{}/{}", self.wire.prefixes[bucket], encode(key));
-        let request =
-            self.signed_request(bucket, method, path, &self.wire.options.query, range, body)?;
+        let request = self
+            .signed_request(bucket, method, path, &self.wire.options.query, range, body)
+            .await?;
         if cacheable {
             self.read = Some(Box::new(SignedRead {
                 bucket,
@@ -508,11 +514,13 @@ impl Conn {
         query: &str,
     ) -> Result<Response<Incoming>> {
         self.prepare_signing().await?;
-        let request = self.signed_request(0, method, path.into(), query, None, Bytes::new())?;
+        let request = self
+            .signed_request(0, method, path.into(), query, None, Bytes::new())
+            .await?;
         self.exchange(0, request).await
     }
 
-    fn signed_request(
+    async fn signed_request(
         &self,
         bucket: usize,
         method: Method,
@@ -560,7 +568,7 @@ impl Conn {
                 )
                 .body(Full::new(body))?);
         }
-        let payload = hex(&Sha256::digest(&body));
+        let payload = payload_hash(&wire.hashers, &body).await?;
         let mut headers = vec![
             ("host", http.host.as_str()),
             ("x-amz-content-sha256", payload.as_str()),
@@ -654,6 +662,28 @@ fn form_field(body: &mut Vec<u8>, boundary: &str, name: &str, value: &[u8]) {
     body.extend_from_slice(b"\r\n");
 }
 
+/// Without CPU support for SHA-256, hashing 8 MiB takes tens of milliseconds, even with AWS-LC, which
+/// uses AVX2 where sha2 does not. On the runtime's only thread that would stall every other
+/// request, so large bodies are hashed on other threads.
+async fn payload_hash(hashers: &Arc<Semaphore>, body: &Bytes) -> Result<String> {
+    if body.len() < 64 * 1024 {
+        return Ok(sha256(body));
+    }
+    // A started hash can't be cancelled. Holding the permit until it ends keeps requests that time
+    // out from piling up bodies.
+    let permit = hashers.clone().acquire_owned().await?;
+    let body = body.clone();
+    let hash = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        sha256(&body)
+    });
+    Ok(hash.await?)
+}
+
+fn sha256(data: &[u8]) -> String {
+    hex(digest::digest(&digest::SHA256, data).as_ref())
+}
+
 fn hmac(key: &[u8], message: &[u8]) -> Vec<u8> {
     let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts any key length");
     mac.update(message);
@@ -699,5 +729,22 @@ mod tests {
             "c4afb1cc5771d871763a393e44b703571b55cc28424d1a5e86da6ed3c154a4b9"
         );
         assert_eq!(encode("a b/c~d+é"), "a%20b/c~d%2B%C3%A9");
+    }
+
+    #[tokio::test]
+    async fn payload_hashes_match_and_do_not_queue_bodies() {
+        let hashers = Arc::new(Semaphore::new(1));
+        for size in [0, 65_535, 65_536, 1_048_577] {
+            let body = Bytes::from(vec![7; size]);
+            let hash = payload_hash(&hashers, &body).await.unwrap();
+            assert_eq!(hash, hex(&Sha256::digest(&body)), "{size} bytes");
+        }
+        let busy = hashers.clone().acquire_owned().await.unwrap();
+        let body = Bytes::from(vec![7; 65_536]);
+        let waiting = payload_hash(&hashers, &body);
+        let timeout = tokio::time::timeout(Duration::from_millis(10), waiting);
+        assert!(timeout.await.is_err() && body.is_unique());
+        drop(busy);
+        payload_hash(&hashers, &body).await.unwrap();
     }
 }

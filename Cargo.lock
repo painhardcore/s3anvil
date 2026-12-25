@@ -2050,6 +2050,7 @@ dependencies = [
  "anyhow",
  "apache-avro",
  "aws-config",
+ "aws-lc-rs",
  "aws-runtime",
  "aws-sdk-s3",
  "aws-smithy-checksums",

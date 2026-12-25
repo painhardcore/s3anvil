@@ -53,7 +53,7 @@ s3anvil doesn't support cause an error, unless they have Warp's default value.
 | `mixed` default | 45% GET, 30% STAT, 15% PUT, 10% DELETE | 90% GET, 10% PUT. Set `--mix` to match |
 | Order of operations | Shuffled, and random key choice | Seeded and repeatable |
 | Latency at a fixed rate | Starts after the rate limiter | Starts when the request was due, so queueing counts |
-| CPU use | All cores | One core per process, more with agents |
+| CPU use | All cores | One core per process, more for large PUTs or with agents |
 
 The last two matter most when you compare numbers from both tools.
 [How we compared them](../../project/benchmarks/).

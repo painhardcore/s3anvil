@@ -3,7 +3,8 @@ title: Generate more load
 description: Use several processes or machines when one CPU core isn't enough.
 ---
 
-One s3anvil process uses one CPU core. When that core is full, add agents.
+One s3anvil process uses one CPU core, plus the others to hash PUT bodies of 64 KiB and more. When a
+core is full, add agents.
 
 ## More cores on one machine
 
