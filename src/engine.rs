@@ -208,12 +208,17 @@ async fn wire_request(
                     .await?;
                     response.into_body().collect().await?;
                 } else {
-                    conn.direct_object(
+                    let hash = conn.large_payload_hash(put_buf, size).await?;
+                    conn.direct_raw(
                         bucket_index,
                         "PUT",
-                        key,
+                        false,
+                        Some(key),
                         None,
-                        payload,
+                        &[],
+                        None,
+                        &put_buf[..size],
+                        hash.as_deref(),
                         |_, _| Ok(()),
                         |_| Ok(()),
                     )

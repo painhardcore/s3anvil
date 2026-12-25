@@ -23,12 +23,13 @@ use std::{
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
-    sync::Mutex,
+    sync::{Mutex, Semaphore},
 };
 use tokio_rustls::TlsConnector;
 
 const EMPTY_SHA256_HEX: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const COALESCE_BODY_LIMIT: usize = 16 * 1024;
+const OFFLOAD_HASH_LIMIT: usize = 64 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct Wire {
@@ -39,6 +40,7 @@ pub struct Wire {
     cache_reads: bool,
     signature_v2: bool,
     options: options::Options,
+    hashers: Arc<Semaphore>,
 }
 
 struct Authentication {
@@ -101,6 +103,9 @@ impl Wire {
                 .then(options::Options::read)
                 .transpose()?
                 .unwrap_or_default(),
+            hashers: Arc::new(Semaphore::new(
+                std::thread::available_parallelism().map_or(1, usize::from),
+            )),
         })
     }
 
@@ -442,6 +447,19 @@ impl Conn {
             on_chunk,
         )
         .await
+    }
+
+    /// SHA-256 of the upload in `buf[..size]`, computed on another thread when it is large. `None`
+    /// leaves small bodies to the signer, and covers requests that don't sign their body.
+    pub async fn large_payload_hash(
+        &self,
+        buf: &mut Vec<u8>,
+        size: usize,
+    ) -> Result<Option<String>> {
+        if size < OFFLOAD_HASH_LIMIT || self.credentials.is_none() || self.wire.signature_v2 {
+            return Ok(None);
+        }
+        offload_hash(&self.wire.hashers, buf, size).await.map(Some)
     }
 
     /// Execute an arbitrary S3 HTTP/1.1 request (object, bucket-root list, or multipart) directly on the TCP/TLS stream.
@@ -1111,6 +1129,27 @@ fn form_field(body: &mut Vec<u8>, boundary: &str, name: &str, value: &[u8]) {
     body.extend_from_slice(b"\r\n");
 }
 
+/// Without CPU support for SHA-256, hashing 8 MiB takes tens of milliseconds, even with AWS-LC's
+/// AVX2 version. On the runtime's only thread that would stall every other request, so large bodies
+/// are hashed on other threads.
+///
+/// The thread borrows `buf` by taking it, which avoids a copy. If the request is cancelled
+/// meanwhile, `buf` stays empty and the next upload allocates a new one.
+async fn offload_hash(hashers: &Arc<Semaphore>, buf: &mut Vec<u8>, size: usize) -> Result<String> {
+    // A started hash can't be cancelled. Holding the permit until it ends keeps requests that time
+    // out from piling up bodies.
+    let permit = hashers.clone().acquire_owned().await?;
+    let body = std::mem::take(buf);
+    let (body, hash) = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let hash = hex(digest::digest(&digest::SHA256, &body[..size]).as_ref());
+        (body, hash)
+    })
+    .await?;
+    *buf = body;
+    Ok(hash)
+}
+
 #[inline]
 fn hmac_sha256_raw(key: &[u8], message: &[u8]) -> [u8; 32] {
     let k = lc_hmac::Key::new(lc_hmac::HMAC_SHA256, key);
@@ -1196,5 +1235,29 @@ mod tests {
             "c4afb1cc5771d871763a393e44b703571b55cc28424d1a5e86da6ed3c154a4b9"
         );
         assert_eq!(encode("a b/c~d+é"), "a%20b/c~d%2B%C3%A9");
+    }
+
+    #[tokio::test]
+    async fn offloaded_hashes_return_the_buffer_and_do_not_queue_bodies() {
+        use sha2::{Digest, Sha256};
+        let hashers = Arc::new(Semaphore::new(1));
+        // The buffer can be longer than the object, after a larger upload.
+        let mut buf = (0..=255).cycle().take(1_048_577).collect::<Vec<u8>>();
+        let original = buf.clone();
+        for size in [65_536, 1_048_577] {
+            let hash = offload_hash(&hashers, &mut buf, size).await.unwrap();
+            assert_eq!(
+                hash,
+                hex(&Sha256::digest(&original[..size])),
+                "{size} bytes"
+            );
+            assert!(buf == original, "the upload buffer changed");
+        }
+        let busy = hashers.clone().acquire_owned().await.unwrap();
+        let waiting = offload_hash(&hashers, &mut buf, 65_536);
+        let timeout = tokio::time::timeout(Duration::from_millis(10), waiting);
+        assert!(timeout.await.is_err() && buf == original);
+        drop(busy);
+        offload_hash(&hashers, &mut buf, 65_536).await.unwrap();
     }
 }

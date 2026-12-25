@@ -40,5 +40,6 @@ whose workload settings differ.
   its latency isn't comparable. That is why the script runs twice.
 - **Use data larger than the server's memory** if you want to measure disks and not the page cache.
 - **Run at least a minute, and more than once.** Alternate the servers between repeats.
-- **Check that the client isn't the limit.** s3anvil uses one CPU core per process. If that core is
-  full, [add agents](../distributed/).
+- **Check that the client isn't the limit.** s3anvil uses one CPU core per process, plus the
+  others to hash large PUTs. If they are full, [add agents](../distributed/). Large PUTs need the most
+  CPU on machines without SHA extensions (`sha_ni` in `/proc/cpuinfo`).

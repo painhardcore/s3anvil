@@ -57,7 +57,7 @@ small requests as Warp. Multipart uploads are no faster.
 | Consistency checks under concurrent writes | Yes | Yes | No |
 | Replays recorded traffic | Yes | No | No |
 | Several machines | Over SSH | Yes | Yes |
-| CPU cores per process | One, add agents for more | All | All |
+| CPU cores per process | One, more to hash large PUTs. Add agents for more | All | All |
 | Iceberg catalogs | Yes | Yes, alpha | No |
 | S3 over RDMA, GPU memory | No | Both, separate build | Both, RDMA needs a plugin build |
 | Files and block devices | No | No | Yes |
