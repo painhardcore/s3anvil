@@ -290,18 +290,31 @@ pub fn parse_upload_id(xml: &[u8]) -> Result<String> {
     Ok(id.into_owned())
 }
 
-/// Check `CompleteMultipartUploadResult` for delayed 200-OK `<Error><Code>...</Code></Error>`.
+/// Check that `CompleteMultipartUpload` succeeded. S3 can send 200 before it knows the outcome, so
+/// only a whole `CompleteMultipartUploadResult` document counts.
 pub fn check_complete_multipart(xml: &[u8]) -> Result<()> {
-    if find_subslice(xml, b"<Error>").is_some() {
-        let code = extract_tag(xml, b"<Code>", b"</Code>")
-            .and_then(|(raw, _)| std::str::from_utf8(raw).ok())
-            .unwrap_or("UnknownError");
-        let msg = extract_tag(xml, b"<Message>", b"</Message>")
-            .and_then(|(raw, _)| std::str::from_utf8(raw).ok())
-            .unwrap_or("");
-        anyhow::bail!("CompleteMultipartUpload failed: {code} {msg}");
+    // S3 may pad the start with whitespace to keep the connection alive.
+    let text = std::str::from_utf8(xml)
+        .context("invalid CompleteMultipartUpload response")?
+        .trim();
+    let doc =
+        roxmltree::Document::parse(text).context("invalid CompleteMultipartUpload response")?;
+    let root = doc.root_element();
+    let field = |name| {
+        root.children()
+            .find(|node| node.tag_name().name() == name)
+            .and_then(|node| node.text())
+            .unwrap_or_default()
+    };
+    match root.tag_name().name() {
+        "CompleteMultipartUploadResult" => Ok(()),
+        "Error" => anyhow::bail!(
+            "CompleteMultipartUpload failed: {} {}",
+            field("Code"),
+            field("Message")
+        ),
+        other => anyhow::bail!("unexpected CompleteMultipartUpload response <{other}>"),
     }
-    Ok(())
 }
 
 /// Write XML-escaped text (for `<ETag>` inside `CompleteMultipartUpload`).
@@ -375,14 +388,22 @@ mod tests {
         let xml = b"<InitiateMultipartUploadResult><UploadId>up-123&amp;4</UploadId></InitiateMultipartUploadResult>";
         assert_eq!(parse_upload_id(xml)?, "up-123&4");
         check_complete_multipart(
-            b"<CompleteMultipartUploadResult><ETag>\"x\"</ETag></CompleteMultipartUploadResult>",
+            b"  \n<?xml version=\"1.0\"?><CompleteMultipartUploadResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><ETag>\"x\"</ETag></CompleteMultipartUploadResult>",
         )?;
-        assert!(
-            check_complete_multipart(
-                b"<Error><Code>InternalError</Code><Message>boom</Message></Error>"
-            )
-            .is_err()
-        );
+        for failed in [
+            &b""[..],
+            b"  \n",
+            b"<html><body>Bad Gateway</body></html>",
+            b"<CompleteMultipartUploadResult><ETag>",
+            b"<Error xmlns=\"x\"><Code>InternalError</Code></Error>",
+        ] {
+            assert!(check_complete_multipart(failed).is_err());
+        }
+        let error = check_complete_multipart(
+            b"<Error><Code>InternalError</Code><Message>boom</Message></Error>",
+        )
+        .unwrap_err();
+        assert!(error.to_string().ends_with("InternalError boom"), "{error}");
         Ok(())
     }
 }

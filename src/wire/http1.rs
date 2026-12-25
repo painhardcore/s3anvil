@@ -1,15 +1,21 @@
 //! Zero-allocation single-task HTTP/1.1 keep-alive client framing and response parser.
 
+use crate::retry::HttpFailure;
 use anyhow::{Context, Result, ensure};
-use std::io::IoSlice;
+use std::{
+    future::poll_fn,
+    io::{self, IoSlice},
+    pin::Pin,
+    task::Poll,
+};
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+    io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf},
     net::TcpStream,
 };
 use tokio_rustls::client::TlsStream;
 
-const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_ERROR_BODY: usize = 64 * 1024;
+/// Read buffer size, which also bounds the response headers.
 pub const READ_BUF_SIZE: usize = 64 * 1024;
 
 pub enum DirectStream {
@@ -18,55 +24,24 @@ pub enum DirectStream {
 }
 
 impl DirectStream {
-    #[inline]
-    pub async fn write_all(&mut self, buf: &[u8]) -> std::io::Result<()> {
+    /// Whether an idle keep-alive connection can carry another request.
+    pub async fn is_reusable(&mut self) -> bool {
         match self {
-            Self::Tcp(s) => s.write_all(buf).await,
-            Self::Tls(s) => s.write_all(buf).await,
-        }
-    }
-
-    #[inline]
-    pub async fn write_all_pair(&mut self, head: &[u8], body: &[u8]) -> std::io::Result<()> {
-        if body.is_empty() {
-            return self.write_all(head).await;
-        }
-        match self {
-            Self::Tcp(s) => write_vectored_pair(s, head, body).await,
-            Self::Tls(s) => {
-                s.write_all(head).await?;
-                s.write_all(body).await
-            }
+            Self::Tcp(s) => is_quiet(s).await,
+            Self::Tls(s) => is_quiet(s).await,
         }
     }
 }
 
-async fn write_vectored_pair<W: AsyncWrite + Unpin>(
-    writer: &mut W,
-    mut head: &[u8],
-    mut body: &[u8],
-) -> std::io::Result<()> {
-    while !head.is_empty() {
-        let bufs = [IoSlice::new(head), IoSlice::new(body)];
-        let n = writer.write_vectored(&bufs).await?;
-        if n == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::WriteZero,
-                "failed to write whole request",
-            ));
-        }
-        if n < head.len() {
-            head = &head[n..];
-        } else {
-            let body_written = n - head.len();
-            head = &[];
-            body = &body[body_written..];
-        }
-    }
-    if !body.is_empty() {
-        writer.write_all(body).await?;
-    }
-    Ok(())
+/// An idle connection must have nothing to read. EOF means the server closed it, and bytes nobody
+/// asked for (such as a 408 before an idle close) would be taken for the next response.
+async fn is_quiet<S: AsyncRead + Unpin>(stream: &mut S) -> bool {
+    let mut byte = [0u8; 1];
+    poll_fn(|cx| {
+        let mut buf = ReadBuf::new(&mut byte);
+        Poll::Ready(Pin::new(&mut *stream).poll_read(cx, &mut buf).is_pending())
+    })
+    .await
 }
 
 #[derive(Debug, Default)]
@@ -91,20 +66,6 @@ impl ResponseHead {
     pub fn slice<'a>(&self, buf: &'a [u8], range: Option<(usize, usize)>) -> Option<&'a str> {
         let (start, end) = range?;
         std::str::from_utf8(&buf[start..end]).ok()
-    }
-}
-
-#[derive(Debug)]
-pub enum ExchangeError {
-    /// Failed before any response bytes were received (safe to reconnect on idle keep-alive).
-    BeforeResponse(anyhow::Error),
-    /// Server returned a non-2xx HTTP status or failed mid-response.
-    Other(anyhow::Error),
-}
-
-impl From<anyhow::Error> for ExchangeError {
-    fn from(err: anyhow::Error) -> Self {
-        Self::Other(err)
     }
 }
 
@@ -281,51 +242,13 @@ fn trim_ascii_ows(mut s: &[u8]) -> &[u8] {
     s
 }
 
-/// Execute a single HTTP/1.1 request/response exchange on an arbitrary `AsyncRead + AsyncWrite` stream.
-/// Returns `Ok(keep_alive)` on 2xx response.
-#[cfg(test)]
-#[allow(clippy::too_many_arguments)]
-pub async fn exchange_io<S>(
-    stream: &mut S,
-    method: &str,
-    path: &str,
-    req_head: &[u8],
-    req_body: &[u8],
-    is_head: bool,
-    read_buf: &mut Vec<u8>,
-    on_head: impl FnOnce(&ResponseHead, &[u8]) -> Result<()>,
-    mut on_chunk: impl FnMut(&[u8]) -> Result<()>,
-) -> std::result::Result<bool, ExchangeError>
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-{
-    if req_body.is_empty() {
-        stream.write_all(req_head).await.map_err(|e| {
-            ExchangeError::BeforeResponse(anyhow::Error::new(e).context(format!("{method} {path}")))
-        })?;
-    } else {
-        write_vectored_pair(stream, req_head, req_body)
-            .await
-            .map_err(|e| {
-                ExchangeError::BeforeResponse(
-                    anyhow::Error::new(e).context(format!("{method} {path}")),
-                )
-            })?;
-    }
-    read_response_io(
-        stream,
-        method,
-        path,
-        is_head,
-        read_buf,
-        on_head,
-        &mut on_chunk,
-    )
-    .await
+/// A completed exchange, including one the server answered with an error status.
+pub struct Exchange {
+    pub keep_alive: bool,
+    pub failure: Option<HttpFailure>,
 }
 
 /// Execute a single HTTP/1.1 request/response exchange on a `DirectStream` (TCP or TLS).
-/// Returns `Ok(keep_alive)` on 2xx response.
 #[allow(clippy::too_many_arguments)]
 pub async fn exchange_direct(
     stream: &mut DirectStream,
@@ -333,120 +256,197 @@ pub async fn exchange_direct(
     path: &str,
     req_head: &[u8],
     req_body: &[u8],
-    is_head: bool,
     read_buf: &mut Vec<u8>,
     on_head: impl FnOnce(&ResponseHead, &[u8]) -> Result<()>,
-    mut on_chunk: impl FnMut(&[u8]) -> Result<()>,
-) -> std::result::Result<bool, ExchangeError> {
-    stream
-        .write_all_pair(req_head, req_body)
-        .await
-        .map_err(|e| {
-            ExchangeError::BeforeResponse(anyhow::Error::new(e).context(format!("{method} {path}")))
-        })?;
+    on_chunk: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<Exchange> {
     match stream {
         DirectStream::Tcp(s) => {
-            read_response_io(s, method, path, is_head, read_buf, on_head, &mut on_chunk).await
+            exchange_io(
+                s, method, path, req_head, req_body, read_buf, on_head, on_chunk,
+            )
+            .await
         }
         DirectStream::Tls(s) => {
-            read_response_io(s, method, path, is_head, read_buf, on_head, &mut on_chunk).await
+            exchange_io(
+                s, method, path, req_head, req_body, read_buf, on_head, on_chunk,
+            )
+            .await
         }
     }
 }
 
-async fn read_response_io<S: AsyncRead + Unpin>(
+#[allow(clippy::too_many_arguments)]
+async fn exchange_io<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
     method: &str,
     path: &str,
-    is_head: bool,
+    req_head: &[u8],
+    req_body: &[u8],
     read_buf: &mut Vec<u8>,
     on_head: impl FnOnce(&ResponseHead, &[u8]) -> Result<()>,
-    on_chunk: &mut impl FnMut(&[u8]) -> Result<()>,
-) -> std::result::Result<bool, ExchangeError> {
-    if read_buf.len() < READ_BUF_SIZE {
-        read_buf.resize(READ_BUF_SIZE, 0);
-    }
-    let mut filled = 0usize;
-    let mut received_any = false;
-    let head = loop {
-        if filled > 0
-            && let Some(head) = parse_response_head(&read_buf[..filled])?
-        {
-            if (100..200).contains(&head.status) && head.status != 101 {
-                let rest = filled - head.header_end;
-                read_buf.copy_within(head.header_end..filled, 0);
-                filled = rest;
-                continue;
-            }
-            break head;
-        }
-        if filled >= MAX_HEADER_BYTES {
-            return Err(ExchangeError::Other(anyhow::anyhow!(
-                "{method} {path}: HTTP response headers exceeded {MAX_HEADER_BYTES} bytes"
-            )));
-        }
-        if filled == read_buf.len() {
-            read_buf.resize((read_buf.len() * 2).min(MAX_HEADER_BYTES), 0);
-        }
-        let n = stream.read(&mut read_buf[filled..]).await.map_err(|e| {
-            let err = anyhow::Error::new(e).context(format!("{method} {path}"));
-            if !received_any {
-                ExchangeError::BeforeResponse(err)
-            } else {
-                ExchangeError::Other(err)
-            }
-        })?;
-        if n == 0 {
-            let err = anyhow::anyhow!("{method} {path}: connection closed before response headers");
-            return Err(if !received_any {
-                ExchangeError::BeforeResponse(err)
-            } else {
-                ExchangeError::Other(err)
-            });
-        }
-        received_any = true;
-        filled += n;
+    mut on_chunk: impl FnMut(&[u8]) -> Result<()>,
+) -> Result<Exchange> {
+    let is_head = method == "HEAD";
+    read_buf.resize(READ_BUF_SIZE, 0);
+    let mut filled = 0;
+    let early = send_request(stream, req_head, req_body, read_buf, &mut filled)
+        .await
+        .with_context(|| format!("{method} {path}"))?;
+    // The rest of the request was never sent, so the connection cannot carry another one.
+    let sent = early.is_none();
+    let head = match early {
+        Some(head) => head,
+        None => read_head(stream, read_buf, &mut filled)
+            .await
+            .with_context(|| format!("{method} {path}"))?,
     };
 
     if !(200..300).contains(&head.status) {
         let mut err_body = Vec::new();
-        let status_code = hyper::StatusCode::from_u16(head.status)
-            .map(|s| s.to_string())
-            .unwrap_or_else(|_| head.status.to_string());
-        let read_err = read_body_io(stream, &head, is_head, read_buf, filled, &mut |chunk| {
+        let status = hyper::StatusCode::from_u16(head.status)
+            .map_or_else(|_| head.status.to_string(), |s| s.to_string());
+        let read = read_body_io(stream, &head, is_head, read_buf, filled, &mut |chunk| {
             let remaining = MAX_ERROR_BODY.saturating_sub(err_body.len());
-            if remaining > 0 {
-                err_body.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
-            }
+            err_body.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
             Ok(())
         })
         .await;
-        if let Err(e) = read_err {
-            return Err(ExchangeError::Other(
-                crate::retry::HttpFailure {
-                    status: head.status,
-                    message: format!("{method} {path}: {status_code}: {e}"),
-                }
-                .into(),
-            ));
-        }
-        let text = String::from_utf8_lossy(&err_body);
-        let code = text
-            .split_once("<Code>")
-            .and_then(|(_, rest)| rest.split_once("</Code>"))
-            .map_or("", |(code, _)| code);
-        return Err(ExchangeError::Other(
-            crate::retry::HttpFailure {
-                status: head.status,
-                message: format!("{method} {path}: {status_code} {code}"),
+        let (keep_alive, detail) = match read {
+            Ok(keep_alive) => {
+                let text = String::from_utf8_lossy(&err_body);
+                let code = text
+                    .split_once("<Code>")
+                    .and_then(|(_, rest)| rest.split_once("</Code>"))
+                    .map_or("", |(code, _)| code);
+                (keep_alive, format!(" {code}"))
             }
-            .into(),
-        ));
+            Err(e) => (false, format!(": {e}")),
+        };
+        return Ok(Exchange {
+            keep_alive: sent && keep_alive,
+            failure: Some(HttpFailure {
+                status: head.status,
+                message: format!("{method} {path}: {status}{detail}"),
+            }),
+        });
     }
 
     on_head(&head, &read_buf[..head.header_end])?;
-    let keep_alive = read_body_io(stream, &head, is_head, read_buf, filled, on_chunk).await?;
-    Ok(keep_alive)
+    let keep_alive = read_body_io(stream, &head, is_head, read_buf, filled, &mut on_chunk).await?;
+    Ok(Exchange {
+        keep_alive: sent && keep_alive,
+        failure: None,
+    })
+}
+
+/// Send and flush the request. Whenever the write blocks, watch for a response too: a server may
+/// reject an upload without reading all of it, and its status matters more than the broken pipe.
+/// Returns the head of such an early response.
+async fn send_request<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
+    mut head: &[u8],
+    mut body: &[u8],
+    read_buf: &mut [u8],
+    filled: &mut usize,
+) -> Result<Option<ResponseHead>> {
+    enum Step {
+        Wrote(usize),
+        Flushed,
+        Read(usize),
+    }
+    loop {
+        let step = poll_fn(|cx| {
+            let out = Pin::new(&mut *stream);
+            let written = if head.is_empty() && body.is_empty() {
+                // TLS keeps records it could not write yet, and only a flush sends them.
+                out.poll_flush(cx).map_ok(|()| Step::Flushed)
+            } else {
+                out.poll_write_vectored(cx, &[IoSlice::new(head), IoSlice::new(body)])
+                    .map_ok(Step::Wrote)
+            };
+            if written.is_ready() {
+                return written;
+            }
+            let mut buf = ReadBuf::new(&mut read_buf[*filled..]);
+            Pin::new(&mut *stream)
+                .poll_read(cx, &mut buf)
+                .map_ok(|()| Step::Read(buf.filled().len()))
+        })
+        .await;
+        match step {
+            Ok(Step::Wrote(0)) => return Err(io::Error::from(io::ErrorKind::WriteZero).into()),
+            Ok(Step::Wrote(n)) => {
+                let from_head = n.min(head.len());
+                head = &head[from_head..];
+                body = &body[n - from_head..];
+            }
+            Ok(Step::Flushed) => return Ok(None),
+            Ok(Step::Read(0)) => return Err(closed("request was sent").into()),
+            Ok(Step::Read(n)) => {
+                *filled += n;
+                if let Some(head) = take_head(read_buf, filled)? {
+                    return Ok(Some(head));
+                }
+            }
+            // The server may have answered before it closed the connection.
+            Err(error) => {
+                return read_head(stream, read_buf, filled)
+                    .await
+                    .map(Some)
+                    .map_err(|_| error.into());
+            }
+        }
+    }
+}
+
+async fn read_head<S: AsyncRead + Unpin>(
+    stream: &mut S,
+    read_buf: &mut [u8],
+    filled: &mut usize,
+) -> Result<ResponseHead> {
+    loop {
+        if let Some(head) = take_head(read_buf, filled)? {
+            return Ok(head);
+        }
+        *filled += read_some(stream, &mut read_buf[*filled..], "response headers").await?;
+    }
+}
+
+/// Parse the final response head once it is complete, dropping interim 1xx responses.
+fn take_head(read_buf: &mut [u8], filled: &mut usize) -> Result<Option<ResponseHead>> {
+    while let Some(head) = parse_response_head(&read_buf[..*filled])? {
+        if !(100..200).contains(&head.status) || head.status == 101 {
+            return Ok(Some(head));
+        }
+        read_buf.copy_within(head.header_end..*filled, 0);
+        *filled -= head.header_end;
+    }
+    ensure!(
+        *filled < read_buf.len(),
+        "HTTP response headers exceeded {} bytes",
+        read_buf.len()
+    );
+    Ok(None)
+}
+
+/// Read at least one byte. The error keeps its kind, so `--read-retries` can recognise it.
+async fn read_some<S: AsyncRead + Unpin>(
+    stream: &mut S,
+    buf: &mut [u8],
+    expected: &str,
+) -> io::Result<usize> {
+    match stream.read(buf).await? {
+        0 => Err(closed(expected)),
+        n => Ok(n),
+    }
+}
+
+fn closed(expected: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::UnexpectedEof,
+        format!("connection closed before the {expected}"),
+    )
 }
 
 async fn read_body_io<S: AsyncRead + Unpin>(
@@ -473,8 +473,7 @@ async fn read_body_io<S: AsyncRead + Unpin>(
         }
         while remaining > 0 {
             let cap = read_buf.len().min(remaining);
-            let n = stream.read(&mut read_buf[..cap]).await?;
-            ensure!(n > 0, "unexpected EOF reading HTTP response body");
+            let n = read_some(stream, &mut read_buf[..cap], "response body ended").await?;
             on_chunk(&read_buf[..n])?;
             remaining -= n;
         }
@@ -514,9 +513,7 @@ async fn read_chunked_io<S: AsyncRead + Unpin>(
                 filled = rem;
             }
             ensure!(filled < buf.len(), "chunk header line too long");
-            let n = stream.read(&mut buf[filled..]).await?;
-            ensure!(n > 0, "unexpected EOF reading chunk header");
-            filled += n;
+            filled += read_some(stream, &mut buf[filled..], "next chunk").await?;
         };
         let size_line = &buf[pos..pos + line_len];
         let hex_part = size_line.split(|&b| b == b';').next().unwrap_or(size_line);
@@ -551,9 +548,7 @@ async fn read_chunked_io<S: AsyncRead + Unpin>(
                         filled = rem;
                     }
                     ensure!(filled < buf.len(), "chunk trailer line too long");
-                    let n = stream.read(&mut buf[filled..]).await?;
-                    ensure!(n > 0, "unexpected EOF reading chunk trailer");
-                    filled += n;
+                    filled += read_some(stream, &mut buf[filled..], "chunk trailer").await?;
                 };
                 pos += trailer_len + 2;
                 if trailer_len == 0 {
@@ -572,9 +567,7 @@ async fn read_chunked_io<S: AsyncRead + Unpin>(
                 remaining -= avail;
             } else {
                 pos = 0;
-                let n = stream.read(buf).await?;
-                ensure!(n > 0, "unexpected EOF inside chunk body");
-                filled = n;
+                filled = read_some(stream, buf, "chunk ended").await?;
             }
         }
 
@@ -586,9 +579,7 @@ async fn read_chunked_io<S: AsyncRead + Unpin>(
                 pos = 0;
                 filled = rem;
             }
-            let n = stream.read(&mut buf[filled..]).await?;
-            ensure!(n > 0, "unexpected EOF reading chunk CRLF");
-            filled += n;
+            filled += read_some(stream, &mut buf[filled..], "chunk ended").await?;
         }
         ensure!(
             buf[pos] == b'\r' && buf[pos + 1] == b'\n',
@@ -601,6 +592,8 @@ async fn read_chunked_io<S: AsyncRead + Unpin>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+    use tokio::io::{AsyncWriteExt, BufStream};
 
     #[tokio::test]
     async fn handles_content_length_100_continue_chunked_and_http10() -> Result<()> {
@@ -619,13 +612,12 @@ mod tests {
         let mut buf = vec![0u8; READ_BUF_SIZE];
         let mut etag = String::new();
         let mut body = Vec::new();
-        let keep = exchange_io(
+        let done = exchange_io(
             &mut client,
             "GET",
             "/k",
             b"GET /k HTTP/1.1\r\nHost: x\r\n\r\n",
             &[],
-            false,
             &mut buf,
             |h, b| {
                 assert_eq!(h.status, 200);
@@ -640,7 +632,7 @@ mod tests {
         .await
         .unwrap();
         srv.await?;
-        assert!(keep);
+        assert!(done.keep_alive && done.failure.is_none());
         assert_eq!(etag, "\"abc\"");
         assert_eq!(body, b"hello");
 
@@ -655,13 +647,12 @@ mod tests {
             }
         });
         body.clear();
-        let keep = exchange_io(
+        let done = exchange_io(
             &mut client,
             "GET",
             "/c",
             b"GET /c HTTP/1.1\r\nHost: x\r\n\r\n",
             &[],
-            false,
             &mut buf,
             |h, _| {
                 assert!(h.chunked);
@@ -675,7 +666,7 @@ mod tests {
         .await
         .unwrap();
         srv.await?;
-        assert!(keep);
+        assert!(done.keep_alive && done.failure.is_none());
         assert_eq!(body, b"hello world");
 
         // 3. HTTP/1.0 close-delimited body (Python BaseHTTPRequestHandler style)
@@ -690,13 +681,12 @@ mod tests {
             server.shutdown().await.unwrap();
         });
         body.clear();
-        let keep = exchange_io(
+        let done = exchange_io(
             &mut client,
             "GET",
             "/v10",
             b"GET /v10 HTTP/1.1\r\nHost: x\r\n\r\n",
             &[],
-            false,
             &mut buf,
             |h, _| {
                 assert!(h.close);
@@ -710,7 +700,7 @@ mod tests {
         .await
         .unwrap();
         srv.await?;
-        assert!(!keep);
+        assert!(!done.keep_alive && done.failure.is_none());
         assert_eq!(body, b"legacy-body");
 
         // 4. Error response extracts S3 <Code>
@@ -726,28 +716,118 @@ mod tests {
             server.write_all(resp.as_bytes()).await.unwrap();
             server.write_all(xml).await.unwrap();
         });
-        let err = exchange_io(
+        let done = exchange_io(
             &mut client,
             "GET",
             "/missing",
             b"GET /missing HTTP/1.1\r\nHost: x\r\n\r\n",
             &[],
-            false,
             &mut buf,
             |_, _| Ok(()),
             |_| Ok(()),
         )
         .await
-        .unwrap_err();
+        .unwrap();
         srv.await?;
-        match err {
-            ExchangeError::Other(e) => {
-                let hf = e.downcast_ref::<crate::retry::HttpFailure>().unwrap();
-                assert_eq!(hf.status, 404);
-                assert!(hf.message.contains("NoSuchKey"), "{}", hf.message);
-            }
-            ExchangeError::BeforeResponse(e) => panic!("unexpected BeforeResponse: {e}"),
+        assert!(
+            done.keep_alive,
+            "an error response must not cost the connection"
+        );
+        let failure = done.failure.unwrap();
+        assert_eq!(failure.status, 404);
+        assert!(failure.message.contains("NoSuchKey"), "{}", failure.message);
+        Ok(())
+    }
+
+    /// Run one upload of `size` bytes, failing if it hangs.
+    async fn put<S: AsyncRead + AsyncWrite + Unpin>(
+        client: &mut S,
+        size: usize,
+    ) -> Result<Exchange> {
+        let body = vec![7; size];
+        let mut buf = Vec::new();
+        let work = exchange_io(
+            client,
+            "PUT",
+            "/k",
+            b"PUT /k HTTP/1.1\r\n\r\n",
+            &body,
+            &mut buf,
+            |_, _| Ok(()),
+            |_| Ok(()),
+        );
+        tokio::time::timeout(Duration::from_secs(5), work)
+            .await
+            .expect("upload hung")
+    }
+
+    #[tokio::test]
+    async fn flushes_streams_that_buffer_writes() -> Result<()> {
+        let (client, mut server) = tokio::io::duplex(256);
+        let srv = tokio::spawn(async move {
+            server.read_exact(&mut [0; 19 + 100]).await?;
+            server
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .await
+        });
+        // Like rustls, `BufStream` accepts bytes that only a flush sends.
+        assert!(put(&mut BufStream::new(client), 100).await?.keep_alive);
+        srv.await??;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reports_the_status_of_a_rejected_upload() -> Result<()> {
+        for close in [false, true] {
+            let (mut client, mut server) = tokio::io::duplex(256);
+            server
+                .write_all(
+                    b"HTTP/1.1 100 Continue\r\n\r\n\
+                      HTTP/1.1 503 Slow Down\r\nContent-Length: 0\r\n\r\n",
+                )
+                .await?;
+            let server = (!close).then_some(server);
+            let done = put(&mut client, 4096).await?;
+            assert_eq!(done.failure.unwrap().status, 503);
+            assert!(!done.keep_alive, "the request was only partly sent");
+            drop(server);
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn early_disconnects_are_retryable() -> Result<()> {
+        for response in [
+            &b""[..],
+            b"HTTP/1.1 200 OK\r\nContent-Le",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhe",
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhe",
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n",
+        ] {
+            let (mut client, mut server) = tokio::io::duplex(256);
+            let srv = tokio::spawn(async move {
+                server.read_exact(&mut [0; 19]).await?;
+                server.write_all(response).await
+            });
+            let error = put(&mut client, 0).await.err().expect("truncated response");
+            srv.await??;
+            assert!(crate::retry::eligible(&error), "{error:#}");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn only_quiet_connections_are_reused() -> Result<()> {
+        let (mut client, mut server) = tokio::io::duplex(256);
+        assert!(is_quiet(&mut client).await);
+        server
+            .write_all(b"HTTP/1.1 408 Request Timeout\r\n\r\n")
+            .await?;
+        assert!(!is_quiet(&mut client).await);
+
+        let (mut client, server) = tokio::io::duplex(256);
+        drop(server);
+        assert!(!is_quiet(&mut client).await);
         Ok(())
     }
 }

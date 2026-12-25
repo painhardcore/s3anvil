@@ -100,10 +100,16 @@ fn native(dataset: &Dataset, operation: Op) -> bool {
     }
     match operation {
         Op::Get => dataset.checksum.is_none(),
-        Op::Stat | Op::Range | Op::Delete | Op::List | Op::ListScan => true,
+        Op::Stat | Op::Range => true,
         Op::Put => dataset.archive_class.is_none() && dataset.checksum.is_none(),
+        // Without an explicit endpoint, only the SDK resolves AWS_ENDPOINT_URL, profile endpoints
+        // and partitions such as amazonaws.com.cn.
+        Op::Delete | Op::List | Op::ListScan => dataset.endpoint.is_some(),
         Op::MultipartPut => {
-            !dataset.anonymous && dataset.archive_class.is_none() && dataset.checksum.is_none()
+            dataset.endpoint.is_some()
+                && !dataset.anonymous
+                && dataset.archive_class.is_none()
+                && dataset.checksum.is_none()
         }
         _ => false,
     }
@@ -167,6 +173,7 @@ fn verify_range(span: &Range<usize>, size: usize, header: Option<&str>) -> Resul
     Ok(())
 }
 
+/// `put_buf` holds payloads only: zero-payload datasets rely on it never having held other bytes.
 #[allow(clippy::too_many_arguments)]
 async fn wire_request(
     conn: &mut Conn,
@@ -309,7 +316,7 @@ async fn wire_request(
             let mut query = String::with_capacity(key.len() + 32);
             query.push_str("list-type=2&max-keys=1&prefix=");
             crate::wire::encode_query_into(key, &mut query);
-            put_buf.clear();
+            let mut xml = Vec::with_capacity(1024);
             conn.direct_raw(
                 bucket_index,
                 "GET",
@@ -322,13 +329,13 @@ async fn wire_request(
                 None,
                 |_, _| Ok(()),
                 |chunk| {
-                    put_buf.extend_from_slice(chunk);
+                    xml.extend_from_slice(chunk);
                     Ok(())
                 },
             )
             .await?;
             let mut first_key: Option<String> = None;
-            let meta = crate::wire::s3xml::parse_list_v2(put_buf, |k, _| {
+            let meta = crate::wire::s3xml::parse_list_v2(&xml, |k, _| {
                 if first_key.is_none() {
                     first_key = Some(k.into_owned());
                 }
@@ -346,7 +353,7 @@ async fn wire_request(
         Op::ListScan => {
             let page_size = i32::from(load.list_page_size.unwrap_or(1000));
             let first = load.first_object.then_some(first_byte);
-            Box::pin(wire_list_scan(conn, put_buf, d, page_size, first)).await?;
+            Box::pin(wire_list_scan(conn, d, page_size, first)).await?;
             Ok(0)
         }
         Op::Options => {
@@ -365,7 +372,6 @@ async fn wire_request(
 
 async fn wire_list_scan(
     conn: &mut Conn,
-    xml_buf: &mut Vec<u8>,
     dataset: &Dataset,
     page_size: i32,
     mut first: Option<&mut Option<Instant>>,
@@ -376,6 +382,7 @@ async fn wire_list_scan(
     crate::wire::encode_query_into(&prefix, &mut enc_prefix);
     let mut query = String::with_capacity(enc_prefix.len() + 128);
     let mut expected_key = String::with_capacity(dataset.id.len() + 32);
+    let mut xml_buf = Vec::new();
     let stride = dataset.bucket_count() as u64;
 
     for (offset, bucket) in dataset.buckets().enumerate() {
@@ -421,7 +428,7 @@ async fn wire_list_scan(
                 },
             )
             .await?;
-            let meta = crate::wire::s3xml::parse_list_v2_raw(xml_buf, |key_bytes, size| {
+            let meta = crate::wire::s3xml::parse_list_v2_raw(&xml_buf, |key_bytes, size| {
                 if let Some(at) = first.take() {
                     *at = Some(Instant::now());
                 }
@@ -492,9 +499,11 @@ struct WirePartReceipt {
     crc32: Option<String>,
 }
 
-fn default_crc32_enabled() -> bool {
-    !std::env::var("AWS_REQUEST_CHECKSUM_CALCULATION")
-        .is_ok_and(|v| v.eq_ignore_ascii_case("when_required"))
+fn default_checksum(client: &Client) -> bool {
+    matches!(
+        client.config().request_checksum_calculation(),
+        None | Some(RequestChecksumCalculation::WhenSupported)
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -597,6 +606,7 @@ async fn wire_multipart(
     d: &Dataset,
     n: u64,
     part_concurrency: usize,
+    send_crc32: bool,
     times: &mut Vec<u64>,
 ) -> Result<u64> {
     use std::io::Write as _;
@@ -631,7 +641,6 @@ async fn wire_multipart(
         let lengths = part_lengths(d, n);
         let mut parts = Vec::with_capacity(lengths.len());
         let seed = (!d.zero_payload).then_some(d.seed ^ n);
-        let send_crc32 = default_crc32_enabled();
         let mut offset = 0usize;
 
         if part_concurrency <= 1 {
@@ -656,13 +665,12 @@ async fn wire_multipart(
             }
         } else {
             let mut pending = JoinSet::new();
-            let mut idle_conns: Vec<(Conn, Vec<u8>)> = Vec::with_capacity(part_concurrency);
             let run_parts = async {
                 for (index, length) in lengths.into_iter().enumerate() {
                     let number = index as i32 + 1;
                     let part_offset = offset;
                     offset += length;
-                    let (mut pconn, mut pbuf) = match idle_conns.pop() {
+                    let (mut pconn, mut pbuf) = match conn.parts.pop() {
                         Some(pair) => pair,
                         None => (Conn::new(wire.clone()).await?, Vec::new()),
                     };
@@ -691,14 +699,14 @@ async fn wire_multipart(
                             .context("missing pending part")???;
                         times.push(elapsed);
                         parts.push(receipt);
-                        idle_conns.push((pconn, pbuf));
+                        conn.parts.push((pconn, pbuf));
                     }
                 }
                 while let Some(done) = pending.join_next().await {
                     let (receipt, elapsed, pconn, pbuf) = done??;
                     times.push(elapsed);
                     parts.push(receipt);
-                    idle_conns.push((pconn, pbuf));
+                    conn.parts.push((pconn, pbuf));
                 }
                 parts.sort_unstable_by_key(|p| p.part_number);
                 Ok::<_, anyhow::Error>(())
@@ -1650,10 +1658,7 @@ impl Upload<'_> {
             let size = d.size_for(n);
             let lengths = part_lengths(d, n);
             let mut parts = Vec::with_capacity(lengths.len());
-            let default_checksum = matches!(
-                c.config().request_checksum_calculation(),
-                None | Some(RequestChecksumCalculation::WhenSupported)
-            );
+            let default_checksum = default_checksum(c);
             let buffered = d.checksum.is_some_and(integrity::Checksum::buffered);
             let prehash = !buffered && endpoint.starts_with("https://");
             let stream =
@@ -2212,6 +2217,8 @@ pub async fn measure(
         op if op.is_catalog() => op == Op::CatalogAppend,
         Op::Options => false,
         _ if sdk_only || d.has_managed_encryption() || d.sse_c => true,
+        // Native uploads read the checksum setting from the client's resolved AWS config.
+        Op::MultipartPut => true,
         Op::Mixed => {
             load.live_keys.is_some()
                 || (mix.list != 0 && !native_with_load(&d, Op::List, &load))
@@ -2763,6 +2770,9 @@ pub async fn measure(
                             &d,
                             n,
                             load.part_concurrency.unwrap_or(1) as usize,
+                            default_checksum(
+                                target.client.as_ref().context("missing multipart client")?,
+                            ),
                             &mut part_times,
                         )
                         .await

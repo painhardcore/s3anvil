@@ -11,7 +11,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use bytes::Bytes;
 use hmac::{Hmac, KeyInit, Mac};
 use http_body_util::{BodyExt, Full, Limited};
-use http1::{DirectStream, ExchangeError, READ_BUF_SIZE, ResponseHead, exchange_direct};
+use http1::{DirectStream, READ_BUF_SIZE, ResponseHead, exchange_direct};
 use hyper::{Method, Request, Response, body::Incoming, client::conn::http1::SendRequest};
 use hyper_util::rt::TokioIo;
 use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
@@ -29,6 +29,7 @@ use tokio_rustls::TlsConnector;
 
 const EMPTY_SHA256_HEX: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const COALESCE_BODY_LIMIT: usize = 16 * 1024;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct Wire {
     endpoints: Vec<HttpTarget>,
@@ -206,17 +207,20 @@ impl HttpTarget {
     }
 
     async fn connect_direct(&self) -> Result<DirectStream> {
-        let tcp = self
-            .tcp()
+        let connect = async {
+            let tcp = self.tcp().await?;
+            tcp.set_nodelay(true)?;
+            anyhow::Ok(match &self.tls {
+                Some((tls, name)) => {
+                    DirectStream::Tls(Box::new(tls.connect(name.clone(), tcp).await?))
+                }
+                None => DirectStream::Tcp(tcp),
+            })
+        };
+        tokio::time::timeout(CONNECT_TIMEOUT, connect)
             .await
-            .with_context(|| format!("connect {}", self.address))?;
-        tcp.set_nodelay(true)?;
-        match &self.tls {
-            Some((tls, name)) => Ok(DirectStream::Tls(Box::new(
-                tls.connect(name.clone(), tcp).await?,
-            ))),
-            None => Ok(DirectStream::Tcp(tcp)),
-        }
+            .unwrap_or_else(|_| Err(std::io::Error::from(std::io::ErrorKind::TimedOut).into()))
+            .with_context(|| format!("connect {}", self.address))
     }
 
     async fn connect(&self) -> Result<SendRequest<Full<Bytes>>> {
@@ -280,6 +284,8 @@ pub struct Conn {
     wire: Arc<Wire>,
     direct: Vec<Option<DirectStream>>,
     connections: Vec<HttpConnection>,
+    /// Idle connections and buffers for concurrent multipart parts, kept between uploads.
+    pub parts: Vec<(Conn, Vec<u8>)>,
     credentials: Option<Credentials>,
     timestamp: Option<i64>,
     amz_date: String,
@@ -312,6 +318,7 @@ impl Conn {
             wire,
             direct,
             connections,
+            parts: Vec::new(),
             credentials,
             timestamp: None,
             amz_date: String::with_capacity(16),
@@ -453,7 +460,6 @@ impl Conn {
         on_head: impl FnOnce(&ResponseHead, &[u8]) -> Result<()>,
         on_chunk: impl FnMut(&[u8]) -> Result<()>,
     ) -> Result<()> {
-        let is_head = method == "HEAD";
         let endpoint = self.wire.endpoint_index(bucket);
 
         // Fast path: 1-key cached raw HTTP/1.1 GET/HEAD bytes (zero signing, zero formatting!)
@@ -489,7 +495,6 @@ impl Conn {
                 &cached.path,
                 &cached.raw,
                 &[],
-                is_head,
                 on_head,
                 on_chunk,
             )
@@ -545,7 +550,6 @@ impl Conn {
             &self.path_buf,
             &self.req_buf,
             req_body,
-            is_head,
             on_head,
             on_chunk,
         )
@@ -1064,56 +1068,40 @@ async fn execute_direct_on(
     path: &str,
     req_head: &[u8],
     req_body: &[u8],
-    is_head: bool,
     on_head: impl FnOnce(&ResponseHead, &[u8]) -> Result<()>,
-    mut on_chunk: impl FnMut(&[u8]) -> Result<()>,
+    on_chunk: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
-    let mut on_head = Some(on_head);
-    if let Some(mut stream) = direct[endpoint].take() {
-        match exchange_direct(
-            &mut stream,
-            method,
-            path,
-            req_head,
-            req_body,
-            is_head,
-            read_buf,
-            |h, b| on_head.take().unwrap()(h, b),
-            &mut on_chunk,
-        )
-        .await
-        {
-            Ok(keep_alive) => {
-                if keep_alive {
-                    direct[endpoint] = Some(stream);
-                }
-                return Ok(());
-            }
-            Err(ExchangeError::BeforeResponse(_)) if on_head.is_some() => {}
-            Err(ExchangeError::BeforeResponse(e) | ExchangeError::Other(e)) => return Err(e),
-        }
+    let slot = &mut direct[endpoint];
+    // The stream leaves its slot during the exchange, so a request that fails or is cancelled
+    // halfway drops the connection. Such failures are reported, never silently sent again.
+    let mut reusable = None;
+    if let Some(mut stream) = slot.take()
+        && stream.is_reusable().await
+    {
+        reusable = Some(stream);
     }
-    let mut stream = Box::pin(wire.endpoints[endpoint].connect_direct()).await?;
-    let keep_alive = match exchange_direct(
+    let mut stream = match reusable {
+        Some(stream) => stream,
+        None => Box::pin(wire.endpoints[endpoint].connect_direct()).await?,
+    };
+    let done = exchange_direct(
         &mut stream,
         method,
         path,
         req_head,
         req_body,
-        is_head,
         read_buf,
-        |h, b| on_head.take().unwrap()(h, b),
-        &mut on_chunk,
+        on_head,
+        on_chunk,
     )
-    .await
-    {
-        Ok(keep) => keep,
-        Err(ExchangeError::BeforeResponse(e) | ExchangeError::Other(e)) => return Err(e),
-    };
-    if keep_alive {
-        direct[endpoint] = Some(stream);
+    .await?;
+    if done.keep_alive {
+        *slot = Some(stream);
     }
-    Ok(())
+    match done.failure {
+        Some(failure) => Err(failure.into()),
+        None => Ok(()),
+    }
 }
 
 fn form_field(body: &mut Vec<u8>, boundary: &str, name: &str, value: &[u8]) {
