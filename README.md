@@ -57,7 +57,7 @@ small requests as Warp. Multipart uploads are no faster.
 | Consistency checks under concurrent writes | Yes | Yes | No |
 | Replays recorded traffic | Yes | No | No |
 | Several machines | Over SSH | Yes | Yes |
-| CPU cores per process | One, more to hash large PUTs. Add agents for more | All | All |
+| CPU cores per process | One, plus other cores to hash large PUTs. Add agents for more | All | All |
 | Iceberg catalogs | Yes | Yes, alpha | No |
 | S3 over RDMA, GPU memory | No | Both, separate build | Both, RDMA needs a plugin build |
 | Files and block devices | No | No | Yes |
@@ -68,7 +68,7 @@ Compared with the source of Warp 1.8.2 and elbencho 3.4.3, December 2026.
 ## Docs
 
 **[painhardcore.github.io/s3anvil](https://painhardcore.github.io/s3anvil/)** has guides, every option
-and the benchmark method. Version 1.0 is tested on Linux amd64 against local servers. Read the
+and the benchmark method. Version 1.1 is tested on Linux amd64 against local servers. Read the
 [known gaps](https://painhardcore.github.io/s3anvil/next/project/compatibility/) before you rely on it
 with AWS-only features.
 
