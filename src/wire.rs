@@ -2,7 +2,7 @@ pub mod http1;
 pub mod options;
 pub mod s3xml;
 
-use crate::Dataset;
+use crate::{Dataset, payload::PayloadBuf};
 use anyhow::{Context, Result};
 use aws_config::default_provider::credentials::DefaultCredentialsChain;
 use aws_lc_rs::{digest, hmac as lc_hmac};
@@ -284,12 +284,60 @@ struct CachedRawRead {
     raw: Vec<u8>,
 }
 
+struct SigV4Hmac {
+    ipad_block: [u8; 64],
+    opad_block: [u8; 64],
+    ipad_and_message: Vec<u8>,
+    prefix_len: usize,
+}
+
+impl SigV4Hmac {
+    fn new() -> Self {
+        Self {
+            ipad_block: [0; 64],
+            opad_block: [0; 64],
+            ipad_and_message: Vec::with_capacity(320),
+            prefix_len: 0,
+        }
+    }
+
+    fn set_key(&mut self, signing_key: &[u8; 32]) {
+        self.ipad_block = [0x36; 64];
+        self.opad_block = [0x5c; 64];
+        for i in 0..32 {
+            self.ipad_block[i] ^= signing_key[i];
+            self.opad_block[i] ^= signing_key[i];
+        }
+    }
+
+    fn set_prefix(&mut self, amz_date: &str, scope: &str) {
+        self.ipad_and_message.clear();
+        self.ipad_and_message.extend_from_slice(&self.ipad_block);
+        self.ipad_and_message
+            .extend_from_slice(b"AWS4-HMAC-SHA256\n");
+        self.ipad_and_message.extend_from_slice(amz_date.as_bytes());
+        self.ipad_and_message.push(b'\n');
+        self.ipad_and_message.extend_from_slice(scope.as_bytes());
+        self.ipad_and_message.push(b'\n');
+        self.prefix_len = self.ipad_and_message.len();
+    }
+
+    fn sign_canonical_hash(&mut self, canon_hex: &[u8; 64]) -> digest::Digest {
+        self.ipad_and_message.truncate(self.prefix_len);
+        self.ipad_and_message.extend_from_slice(canon_hex);
+        let inner = digest::digest(&digest::SHA256, &self.ipad_and_message);
+        let mut outer_in = [0u8; 96];
+        outer_in[..64].copy_from_slice(&self.opad_block);
+        outer_in[64..].copy_from_slice(inner.as_ref());
+        digest::digest(&digest::SHA256, &outer_in)
+    }
+}
+
 pub struct Conn {
     wire: Arc<Wire>,
     direct: Vec<Option<DirectStream>>,
     connections: Vec<HttpConnection>,
-    /// Idle connections and buffers for concurrent multipart parts, kept between uploads.
-    pub parts: Vec<(Conn, Vec<u8>)>,
+    pub parts: Vec<(Conn, PayloadBuf)>,
     credentials: Option<Credentials>,
     timestamp: Option<i64>,
     amz_date: String,
@@ -298,16 +346,12 @@ pub struct Conn {
     scope: String,
     cred_prefix: String,
     hmac_key: Option<lc_hmac::Key>,
-    ipad_block: [u8; 64],
-    opad_block: [u8; 64],
+    sigv4_hmac: SigV4Hmac,
     has_hmac: bool,
-    to_sign_prefix_len: usize,
     cached_read: Option<Box<CachedRawRead>>,
-    // Reusable scratch buffers (zero allocations on hot path)
     path_buf: String,
     canonical_buf: Vec<u8>,
     signed_buf: String,
-    to_sign_buf: Vec<u8>,
     req_buf: Vec<u8>,
     read_buf: Vec<u8>,
 }
@@ -331,15 +375,12 @@ impl Conn {
             scope: String::with_capacity(64),
             cred_prefix: String::with_capacity(128),
             hmac_key: None,
-            ipad_block: [0; 64],
-            opad_block: [0; 64],
+            sigv4_hmac: SigV4Hmac::new(),
             has_hmac: false,
-            to_sign_prefix_len: 0,
             cached_read: None,
             path_buf: String::with_capacity(128),
             canonical_buf: Vec::with_capacity(512),
             signed_buf: String::with_capacity(128),
-            to_sign_buf: Vec::with_capacity(320),
             req_buf: Vec::with_capacity(1024),
             read_buf: vec![0u8; READ_BUF_SIZE],
         })
@@ -384,12 +425,7 @@ impl Conn {
             let k_service = hmac_sha256_raw(&k_region, b"s3");
             let k_signing = hmac_sha256_raw(&k_service, b"aws4_request");
             self.hmac_key = Some(lc_hmac::Key::new(lc_hmac::HMAC_SHA256, &k_signing));
-            self.ipad_block = [0x36; 64];
-            self.opad_block = [0x5c; 64];
-            for i in 0..32 {
-                self.ipad_block[i] ^= k_signing[i];
-                self.opad_block[i] ^= k_signing[i];
-            }
+            self.sigv4_hmac.set_key(&k_signing);
             self.has_hmac = true;
             self.key_date.clear();
             self.key_date.push_str(date);
@@ -406,21 +442,11 @@ impl Conn {
             date_changed = true;
         }
         if date_changed {
-            // Pre-populate `[ipad_block (64B) || "AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n"]`
-            // so per-request HMAC signing only appends the 64-byte canon_hex!
-            self.to_sign_buf.clear();
-            self.to_sign_buf.extend_from_slice(&self.ipad_block);
-            self.to_sign_buf.extend_from_slice(b"AWS4-HMAC-SHA256\n");
-            self.to_sign_buf.extend_from_slice(self.amz_date.as_bytes());
-            self.to_sign_buf.push(b'\n');
-            self.to_sign_buf.extend_from_slice(self.scope.as_bytes());
-            self.to_sign_buf.push(b'\n');
-            self.to_sign_prefix_len = self.to_sign_buf.len();
+            self.sigv4_hmac.set_prefix(&self.amz_date, &self.scope);
         }
         Ok(())
     }
 
-    /// Execute an S3 object request (`GET`, `HEAD`, `PUT`, `DELETE`) over the direct zero-alloc HTTP/1.1 stream.
     #[allow(clippy::too_many_arguments)]
     pub async fn direct_object(
         &mut self,
@@ -448,36 +474,33 @@ impl Conn {
         .await
     }
 
-    /// SHA-256 of the upload in `buf[..size]`, computed on another thread when it is large. `None`
-    /// leaves small bodies to the signer, and covers requests that don't sign their body.
     pub async fn large_payload_hash(
         &self,
-        buf: &mut Vec<u8>,
+        buf: &mut PayloadBuf,
         size: usize,
     ) -> Result<Option<String>> {
         if size < offload_hash_limit() || self.credentials.is_none() || self.wire.signature_v2 {
             return Ok(None);
         }
-        let sha256 = |body: &mut [u8]| hex(digest::digest(&digest::SHA256, body).as_ref());
-        offload(&self.wire.hashers, buf, size, sha256)
-            .await
-            .map(Some)
+        offload(&self.wire.hashers, buf, move |buf| {
+            hex(digest::digest(&digest::SHA256, buf.as_slice(size)).as_ref())
+        })
+        .await
+        .map(Some)
     }
 
-    /// Generate and hash an upload part in `buf[..size]`, on another thread when it is large.
     pub async fn prepare_part<T: Send + 'static>(
         &self,
-        buf: &mut Vec<u8>,
+        buf: &mut PayloadBuf,
         size: usize,
-        work: impl FnOnce(&mut [u8]) -> T + Send + 'static,
+        work: impl FnOnce(&mut PayloadBuf) -> T + Send + 'static,
     ) -> Result<T> {
         if size < offload_hash_limit() {
-            return Ok(work(&mut buf[..size]));
+            return Ok(work(buf));
         }
-        offload(&self.wire.hashers, buf, size, work).await
+        offload(&self.wire.hashers, buf, work).await
     }
 
-    /// Execute an arbitrary S3 HTTP/1.1 request (object, bucket-root list, or multipart) directly on the TCP/TLS stream.
     #[allow(clippy::too_many_arguments)]
     pub async fn direct_raw(
         &mut self,
@@ -495,7 +518,6 @@ impl Conn {
     ) -> Result<()> {
         let endpoint = self.wire.endpoint_index(bucket);
 
-        // Fast path: 1-key cached raw HTTP/1.1 GET/HEAD bytes (zero signing, zero formatting!)
         let cacheable = self.credentials.is_some()
             && self.wire.cache_reads
             && !path_is_bucket_root
@@ -534,7 +556,6 @@ impl Conn {
             .await;
         }
 
-        // Build encoded path into reusable path_buf
         self.path_buf.clear();
         if path_is_bucket_root {
             let prefix = &self.wire.prefixes[bucket];
@@ -608,7 +629,6 @@ impl Conn {
         let path = self.path_buf.as_str();
 
         self.req_buf.clear();
-        // Request line: METHOD path[?query] HTTP/1.1\r\n
         self.req_buf.extend_from_slice(method.as_bytes());
         self.req_buf.push(b' ');
         self.req_buf.extend_from_slice(path.as_bytes());
@@ -687,7 +707,6 @@ impl Conn {
             return Ok(());
         }
 
-        // SigV4 (zero-allocation, aws-lc-rs hardware SHA-256 + cached HMAC key)
         let mut payload_hex_arr = [0u8; 64];
         let payload_hex: &str = if let Some(pre) = precomputed_sha256 {
             pre
@@ -774,15 +793,7 @@ impl Conn {
         let mut canon_hex = [0u8; 64];
         encode_hex_32(canon_hash.as_ref(), &mut canon_hex);
 
-        // Fast zero-HMAC_CTX_copy_ex HMAC-SHA256:
-        // to_sign_buf already contains `[ipad_block || "AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n"]`
-        self.to_sign_buf.truncate(self.to_sign_prefix_len);
-        self.to_sign_buf.extend_from_slice(&canon_hex);
-        let inner = digest::digest(&digest::SHA256, &self.to_sign_buf);
-        let mut outer_in = [0u8; 96];
-        outer_in[..64].copy_from_slice(&self.opad_block);
-        outer_in[64..].copy_from_slice(inner.as_ref());
-        let sig = digest::digest(&digest::SHA256, &outer_in);
+        let sig = self.sigv4_hmac.sign_canonical_hash(&canon_hex);
         let mut sig_hex = [0u8; 64];
         encode_hex_32(sig.as_ref(), &mut sig_hex);
 
@@ -1105,8 +1116,6 @@ async fn execute_direct_on(
     on_chunk: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
     let slot = &mut direct[endpoint];
-    // The stream leaves its slot during the exchange, so a request that fails or is cancelled
-    // halfway drops the connection. Such failures are reported, never silently sent again.
     let mut reusable = None;
     if let Some(mut stream) = slot.take()
         && stream.is_reusable().await
@@ -1144,8 +1153,6 @@ fn form_field(body: &mut Vec<u8>, boundary: &str, name: &str, value: &[u8]) {
     body.extend_from_slice(b"\r\n");
 }
 
-/// Smallest body worth hashing on another thread. With SHA instructions the handoff costs more than
-/// it saves on smaller bodies: 64 KiB PUTs took about 30% more CPU.
 fn offload_hash_limit() -> usize {
     #[cfg(target_arch = "x86_64")]
     let sha_instructions = std::arch::is_x86_feature_detected!("sha");
@@ -1160,17 +1167,10 @@ fn offload_hash_limit() -> usize {
     }
 }
 
-/// Without CPU support for SHA-256, hashing 8 MiB takes tens of milliseconds, even with AWS-LC's
-/// AVX2 version. On the runtime's only thread that would stall every other request, so large bodies
-/// are hashed on other threads.
-///
-/// The thread borrows `buf` by taking it, which avoids a copy. If the request is cancelled
-/// meanwhile, `buf` stays empty and the next upload allocates a new one.
-async fn offload<T: Send + 'static>(
+async fn offload<B: Default + Send + 'static, T: Send + 'static>(
     hashers: &Arc<Semaphore>,
-    buf: &mut Vec<u8>,
-    size: usize,
-    work: impl FnOnce(&mut [u8]) -> T + Send + 'static,
+    buf: &mut B,
+    work: impl FnOnce(&mut B) -> T + Send + 'static,
 ) -> Result<T> {
     // A started hash can't be cancelled. Holding the permit until it ends keeps requests that time
     // out from piling up bodies.
@@ -1178,7 +1178,7 @@ async fn offload<T: Send + 'static>(
     let mut body = std::mem::take(buf);
     let (body, output) = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let output = work(&mut body[..size]);
+        let output = work(&mut body);
         (body, output)
     })
     .await?;
@@ -1276,13 +1276,15 @@ mod tests {
     #[tokio::test]
     async fn offloaded_hashes_return_the_buffer_and_do_not_queue_bodies() {
         use sha2::{Digest, Sha256};
-        let sha256 = |body: &mut [u8]| hex(&Sha256::digest(body));
         let hashers = Arc::new(Semaphore::new(1));
-        // The buffer can be longer than the object, after a larger upload.
         let mut buf = (0..=255).cycle().take(1_048_577).collect::<Vec<u8>>();
         let original = buf.clone();
         for size in [65_536, 1_048_577] {
-            let hash = offload(&hashers, &mut buf, size, sha256).await.unwrap();
+            let hash = offload(&hashers, &mut buf, move |body| {
+                hex(&Sha256::digest(&body[..size]))
+            })
+            .await
+            .unwrap();
             assert_eq!(
                 hash,
                 hex(&Sha256::digest(&original[..size])),
@@ -1291,10 +1293,16 @@ mod tests {
             assert!(buf == original, "the upload buffer changed");
         }
         let busy = hashers.clone().acquire_owned().await.unwrap();
-        let waiting = offload(&hashers, &mut buf, 65_536, sha256);
+        let waiting = offload(&hashers, &mut buf, |body| {
+            hex(&Sha256::digest(&body[..65_536]))
+        });
         let timeout = tokio::time::timeout(Duration::from_millis(10), waiting);
         assert!(timeout.await.is_err() && buf == original);
         drop(busy);
-        offload(&hashers, &mut buf, 65_536, sha256).await.unwrap();
+        offload(&hashers, &mut buf, |body| {
+            hex(&Sha256::digest(&body[..65_536]))
+        })
+        .await
+        .unwrap();
     }
 }

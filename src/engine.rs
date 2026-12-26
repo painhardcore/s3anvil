@@ -3,6 +3,7 @@ use crate::{
     autoterm::{AutoTerm, Sample, Stability},
     iceberg::Catalog,
     integrity,
+    payload::PayloadBuf,
     report::{EndpointCounts, OperationLatencies, ResultFile},
     wire::{Conn, HttpConnection, Wire},
 };
@@ -102,8 +103,6 @@ fn native(dataset: &Dataset, operation: Op) -> bool {
         Op::Get => dataset.checksum.is_none(),
         Op::Stat | Op::Range => true,
         Op::Put => dataset.archive_class.is_none() && dataset.checksum.is_none(),
-        // Without an explicit endpoint, only the SDK resolves AWS_ENDPOINT_URL, profile endpoints
-        // and partitions such as amazonaws.com.cn.
         Op::Delete | Op::List | Op::ListScan => dataset.endpoint.is_some(),
         Op::MultipartPut => {
             dataset.endpoint.is_some()
@@ -173,12 +172,11 @@ fn verify_range(span: &Range<usize>, size: usize, header: Option<&str>) -> Resul
     Ok(())
 }
 
-/// `put_buf` holds payloads only: zero-payload datasets rely on it never having held other bytes.
 #[allow(clippy::too_many_arguments)]
 async fn wire_request(
     conn: &mut Conn,
     key_buf: &mut String,
-    put_buf: &mut Vec<u8>,
+    put_buf: &mut PayloadBuf,
     d: &Dataset,
     op: Op,
     (n, index): (u64, u64),
@@ -192,11 +190,8 @@ async fn wire_request(
     match op {
         Op::Get | Op::Put | Op::Range => {
             if op == Op::Put {
-                if put_buf.len() < size {
-                    put_buf.resize(size, 0);
-                }
-                let payload = &mut put_buf[..size];
-                d.randomize_payload(d.seed ^ n, payload);
+                let seed = (!d.zero_payload).then_some(d.seed ^ n);
+                let payload = put_buf.fill(seed, size);
                 if load.post {
                     let response = Box::pin(conn.post_form(
                         bucket_index,
@@ -217,7 +212,7 @@ async fn wire_request(
                         None,
                         &[],
                         None,
-                        &put_buf[..size],
+                        put_buf.as_slice(size),
                         hash.as_deref(),
                         |_, _| Ok(()),
                         |_| Ok(()),
@@ -511,10 +506,21 @@ fn default_checksum(client: &Client) -> bool {
     )
 }
 
+async fn resolve_default_checksum() -> bool {
+    let config = aws_config::defaults(aws_config::BehaviorVersion::latest())
+        .no_credentials()
+        .load()
+        .await;
+    matches!(
+        config.request_checksum_calculation(),
+        None | Some(RequestChecksumCalculation::WhenSupported)
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn wire_upload_part(
     conn: &mut Conn,
-    buf: &mut Vec<u8>,
+    buf: &mut PayloadBuf,
     bucket_index: usize,
     key: &str,
     enc_upload_id: &str,
@@ -525,31 +531,24 @@ async fn wire_upload_part(
     send_crc32: bool,
 ) -> Result<(WirePartReceipt, u64)> {
     use std::fmt::Write as _;
-    if buf.len() < length {
-        buf.resize(length, 0);
-    }
     let (sha_hex, crc) = conn
-        .prepare_part(buf, length, move |data| {
+        .prepare_part(buf, length, move |buf| {
             let mut sha = aws_lc_rs::digest::Context::new(&aws_lc_rs::digest::SHA256);
             let mut crc =
                 send_crc32.then(|| crc_fast::Digest::new(crc_fast::CrcAlgorithm::Crc32IsoHdlc));
-            // Tile generate + SHA-256 + CRC32 in 64 KiB L1/L2-hot slices to avoid 3x DRAM passes.
-            for (index, tile) in data.chunks_mut(PAYLOAD_CHUNK).enumerate() {
-                if let Some(seed) = seed {
-                    crate::payload::fill_at(seed, offset + index * PAYLOAD_CHUNK, tile);
-                }
+            buf.for_each_tile(seed, offset, length, PAYLOAD_CHUNK, |tile| {
                 sha.update(tile);
                 if let Some(crc) = &mut crc {
                     crc.update(tile);
                 }
-            }
+            });
             (
                 crate::wire::hex(sha.finish().as_ref()),
                 crc.map(|crc| crc.finalize() as u32),
             )
         })
         .await?;
-    let data = &buf[..length];
+    let data = buf.as_slice(length);
 
     let mut crc_b64 = String::new();
     let extra_arr: [(&str, &str); 1];
@@ -606,7 +605,7 @@ async fn wire_multipart(
     conn: &mut Conn,
     wire: &Arc<Wire>,
     key_buf: &mut String,
-    put_buf: &mut Vec<u8>,
+    put_buf: &mut PayloadBuf,
     d: &Dataset,
     n: u64,
     part_concurrency: usize,
@@ -618,7 +617,6 @@ async fn wire_multipart(
     let key = key_buf.as_str();
     let bucket_index = d.bucket_index(n);
 
-    // 1. CreateMultipartUpload
     let mut xml_buf = Vec::with_capacity(512);
     conn.direct_raw(
         bucket_index,
@@ -676,7 +674,7 @@ async fn wire_multipart(
                     offset += length;
                     let (mut pconn, mut pbuf) = match conn.parts.pop() {
                         Some(pair) => pair,
-                        None => (Conn::new(wire.clone()).await?, Vec::new()),
+                        None => (Conn::new(wire.clone()).await?, PayloadBuf::new()),
                     };
                     let key_owned = key.to_owned();
                     let enc_id_owned = enc_id.clone();
@@ -720,7 +718,6 @@ async fn wire_multipart(
             run_parts?;
         }
 
-        // 3. CompleteMultipartUpload
         let mut complete_xml = Vec::with_capacity(parts.len() * 96 + 96);
         complete_xml.extend_from_slice(
             b"<CompleteMultipartUpload xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">",
@@ -910,7 +907,7 @@ async fn request(
         && let Some(conn) = conn
     {
         let mut key_buf = String::with_capacity(96);
-        let mut put_buf = Vec::new();
+        let mut put_buf = PayloadBuf::new();
         return wire_request(
             conn,
             &mut key_buf,
@@ -2221,8 +2218,11 @@ pub async fn measure(
         op if op.is_catalog() => op == Op::CatalogAppend,
         Op::Options => false,
         _ if sdk_only || d.has_managed_encryption() || d.sse_c => true,
-        // Native uploads read the checksum setting from the client's resolved AWS config.
-        Op::MultipartPut => true,
+        Op::MultipartPut => {
+            !native_with_load(&d, Op::MultipartPut, &load)
+                || load.fault.is_some()
+                || load.read_retries.unwrap_or(0) > 0
+        }
         Op::Mixed => {
             load.live_keys.is_some()
                 || (mix.list != 0 && !native_with_load(&d, Op::List, &load))
@@ -2238,6 +2238,14 @@ pub async fn measure(
         Some(client.get_or_try_init(|| d.client()).await?)
     } else {
         None
+    };
+    let multipart_default_checksum = if op == Op::MultipartPut {
+        match client {
+            Some(client) => default_checksum(client),
+            None => resolve_default_checksum().await,
+        }
+    } else {
+        false
     };
     let mut targets = Vec::new();
     for (index, endpoint) in std::iter::once(d.endpoint.as_deref())
@@ -2319,7 +2327,7 @@ pub async fn measure(
                     _ => None,
                 };
                 let mut key_buf = String::with_capacity(96);
-                let mut put_buf = Vec::new();
+                let mut put_buf = PayloadBuf::new();
                 for slot in (worker..local_keys).step_by(worker_count as usize) {
                     let n = slot * shards + shard;
                     if let Some(conn) = &mut seed_conn {
@@ -2524,7 +2532,7 @@ pub async fn measure(
             let mut operations = OperationLatencies::default();
             let mut part_times = Vec::new();
             let mut key_buf = String::with_capacity(96);
-            let mut put_buf = Vec::new();
+            let mut put_buf = PayloadBuf::new();
             let mut first_bytes = load
                 .first_metric()
                 .map(|_| Histogram::<u64>::new(3))
@@ -2774,9 +2782,7 @@ pub async fn measure(
                             &d,
                             n,
                             load.part_concurrency.unwrap_or(1) as usize,
-                            default_checksum(
-                                target.client.as_ref().context("missing multipart client")?,
-                            ),
+                            multipart_default_checksum,
                             &mut part_times,
                         )
                         .await

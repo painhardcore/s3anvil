@@ -1,5 +1,3 @@
-//! Zero-allocation single-task HTTP/1.1 keep-alive client framing and response parser.
-
 use crate::retry::HttpFailure;
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -15,7 +13,6 @@ use tokio::{
 use tokio_rustls::client::TlsStream;
 
 const MAX_ERROR_BODY: usize = 64 * 1024;
-/// Read buffer size, which also bounds the response headers.
 pub const READ_BUF_SIZE: usize = 64 * 1024;
 
 pub enum DirectStream {
@@ -24,7 +21,6 @@ pub enum DirectStream {
 }
 
 impl DirectStream {
-    /// Whether an idle keep-alive connection can carry another request.
     pub async fn is_reusable(&mut self) -> bool {
         match self {
             Self::Tcp(s) => is_quiet(s).await,
@@ -33,8 +29,8 @@ impl DirectStream {
     }
 }
 
-/// An idle connection must have nothing to read. EOF means the server closed it, and bytes nobody
-/// asked for (such as a 408 before an idle close) would be taken for the next response.
+/// An idle connection must have nothing to read. EOF means the server closed it, and unsolicited
+/// bytes, such as a 408 before an idle close, would corrupt the next response.
 async fn is_quiet<S: AsyncRead + Unpin>(stream: &mut S) -> bool {
     let mut byte = [0u8; 1];
     poll_fn(|cx| {
@@ -115,7 +111,7 @@ pub fn parse_response_head(buf: &[u8]) -> Result<Option<ResponseHead>> {
     let Some(header_end) = find_header_end(buf) else {
         return Ok(None);
     };
-    let head_bytes = &buf[..header_end - 2]; // includes trailing \r\n of last header (or status line)
+    let head_bytes = &buf[..header_end - 2];
     let line_end = find_crlf(head_bytes).context("malformed HTTP status line")?;
     let status_line = &head_bytes[..line_end];
     ensure!(
@@ -242,13 +238,11 @@ fn trim_ascii_ows(mut s: &[u8]) -> &[u8] {
     s
 }
 
-/// A completed exchange, including one the server answered with an error status.
 pub struct Exchange {
     pub keep_alive: bool,
     pub failure: Option<HttpFailure>,
 }
 
-/// Execute a single HTTP/1.1 request/response exchange on a `DirectStream` (TCP or TLS).
 #[allow(clippy::too_many_arguments)]
 pub async fn exchange_direct(
     stream: &mut DirectStream,
@@ -290,16 +284,17 @@ async fn exchange_io<S: AsyncRead + AsyncWrite + Unpin>(
     let is_head = method == "HEAD";
     read_buf.resize(READ_BUF_SIZE, 0);
     let mut filled = 0;
-    let early = send_request(stream, req_head, req_body, read_buf, &mut filled)
+    let (sent, head) = match send_request(stream, req_head, req_body, read_buf, &mut filled)
         .await
-        .with_context(|| format!("{method} {path}"))?;
-    // The rest of the request was never sent, so the connection cannot carry another one.
-    let sent = early.is_none();
-    let head = match early {
-        Some(head) => head,
-        None => read_head(stream, read_buf, &mut filled)
-            .await
-            .with_context(|| format!("{method} {path}"))?,
+        .with_context(|| format!("{method} {path}"))?
+    {
+        SendOutcome::Sent => (
+            true,
+            read_head(stream, read_buf, &mut filled)
+                .await
+                .with_context(|| format!("{method} {path}"))?,
+        ),
+        SendOutcome::EarlyResponse(head) => (false, *head),
     };
 
     if !(200..300).contains(&head.status) {
@@ -340,16 +335,20 @@ async fn exchange_io<S: AsyncRead + AsyncWrite + Unpin>(
     })
 }
 
-/// Send and flush the request. Whenever the write blocks, watch for a response too: a server may
+enum SendOutcome {
+    Sent,
+    EarlyResponse(Box<ResponseHead>),
+}
+
+/// Send and flush the request. Whenever a write blocks, poll for a response as well. A server may
 /// reject an upload without reading all of it, and its status matters more than the broken pipe.
-/// Returns the head of such an early response.
 async fn send_request<S: AsyncRead + AsyncWrite + Unpin>(
     stream: &mut S,
     mut head: &[u8],
     mut body: &[u8],
     read_buf: &mut [u8],
     filled: &mut usize,
-) -> Result<Option<ResponseHead>> {
+) -> Result<SendOutcome> {
     enum Step {
         Wrote(usize),
         Flushed,
@@ -381,19 +380,19 @@ async fn send_request<S: AsyncRead + AsyncWrite + Unpin>(
                 head = &head[from_head..];
                 body = &body[n - from_head..];
             }
-            Ok(Step::Flushed) => return Ok(None),
+            Ok(Step::Flushed) => return Ok(SendOutcome::Sent),
             Ok(Step::Read(0)) => return Err(closed("request was sent").into()),
             Ok(Step::Read(n)) => {
                 *filled += n;
                 if let Some(head) = take_head(read_buf, filled)? {
-                    return Ok(Some(head));
+                    return Ok(SendOutcome::EarlyResponse(Box::new(head)));
                 }
             }
             // The server may have answered before it closed the connection.
             Err(error) => {
                 return read_head(stream, read_buf, filled)
                     .await
-                    .map(Some)
+                    .map(|head| SendOutcome::EarlyResponse(Box::new(head)))
                     .map_err(|_| error.into());
             }
         }
@@ -413,7 +412,6 @@ async fn read_head<S: AsyncRead + Unpin>(
     }
 }
 
-/// Parse the final response head once it is complete, dropping interim 1xx responses.
 fn take_head(read_buf: &mut [u8], filled: &mut usize) -> Result<Option<ResponseHead>> {
     while let Some(head) = parse_response_head(&read_buf[..*filled])? {
         if !(100..200).contains(&head.status) || head.status == 101 {
@@ -430,7 +428,6 @@ fn take_head(read_buf: &mut [u8], filled: &mut usize) -> Result<Option<ResponseH
     Ok(None)
 }
 
-/// Read at least one byte. The error keeps its kind, so `--read-retries` can recognise it.
 async fn read_some<S: AsyncRead + Unpin>(
     stream: &mut S,
     buf: &mut [u8],
@@ -479,7 +476,6 @@ async fn read_body_io<S: AsyncRead + Unpin>(
         }
         return Ok(!head.close && already <= head.content_length.unwrap());
     }
-    // Close-delimited body (no Content-Length, not chunked)
     if filled > head.header_end {
         on_chunk(&read_buf[head.header_end..filled])?;
     }
@@ -501,7 +497,6 @@ async fn read_chunked_io<S: AsyncRead + Unpin>(
     on_chunk: &mut impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
     loop {
-        // Read chunk-size line ending in \r\n
         let line_len = loop {
             if let Some(rel) = find_crlf(&buf[pos..filled]) {
                 break rel;
@@ -535,7 +530,6 @@ async fn read_chunked_io<S: AsyncRead + Unpin>(
         pos += line_len + 2;
 
         if chunk_size == 0 {
-            // Drain optional trailer headers until empty line \r\n
             loop {
                 let trailer_len = loop {
                     if let Some(rel) = find_crlf(&buf[pos..filled]) {
@@ -557,7 +551,6 @@ async fn read_chunked_io<S: AsyncRead + Unpin>(
             }
         }
 
-        // Deliver chunk_size bytes
         let mut remaining = chunk_size;
         while remaining > 0 {
             if pos < filled {
@@ -571,7 +564,6 @@ async fn read_chunked_io<S: AsyncRead + Unpin>(
             }
         }
 
-        // Consume trailing \r\n after chunk data
         while filled - pos < 2 {
             if pos > 0 {
                 let rem = filled - pos;
@@ -597,7 +589,6 @@ mod tests {
 
     #[tokio::test]
     async fn handles_content_length_100_continue_chunked_and_http10() -> Result<()> {
-        // 1. 100-Continue followed by 200 Content-Length
         let (mut client, mut server) = tokio::io::duplex(4096);
         let srv = tokio::spawn(async move {
             let mut req = [0u8; 64];
@@ -636,7 +627,6 @@ mod tests {
         assert_eq!(etag, "\"abc\"");
         assert_eq!(body, b"hello");
 
-        // 2. Chunked transfer encoding split in tiny fragments with extension & trailer
         let (mut client, mut server) = tokio::io::duplex(4096);
         let srv = tokio::spawn(async move {
             let mut req = [0u8; 64];
@@ -669,7 +659,6 @@ mod tests {
         assert!(done.keep_alive && done.failure.is_none());
         assert_eq!(body, b"hello world");
 
-        // 3. HTTP/1.0 close-delimited body (Python BaseHTTPRequestHandler style)
         let (mut client, mut server) = tokio::io::duplex(4096);
         let srv = tokio::spawn(async move {
             let mut req = [0u8; 64];
@@ -703,7 +692,6 @@ mod tests {
         assert!(!done.keep_alive && done.failure.is_none());
         assert_eq!(body, b"legacy-body");
 
-        // 4. Error response extracts S3 <Code>
         let (mut client, mut server) = tokio::io::duplex(4096);
         let srv = tokio::spawn(async move {
             let mut req = [0u8; 64];
@@ -739,7 +727,6 @@ mod tests {
         Ok(())
     }
 
-    /// Run one upload of `size` bytes, failing if it hangs.
     async fn put<S: AsyncRead + AsyncWrite + Unpin>(
         client: &mut S,
         size: usize,
@@ -770,7 +757,6 @@ mod tests {
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
                 .await
         });
-        // Like rustls, `BufStream` accepts bytes that only a flush sends.
         assert!(put(&mut BufStream::new(client), 100).await?.keep_alive);
         srv.await??;
         Ok(())

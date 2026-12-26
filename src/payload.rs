@@ -1,31 +1,67 @@
-//! Exact, allocation-free, 4-way ILP WyRand payload generator and verifier.
-//!
-//! Produces the exact byte stream of `fastrand = "=2.5.0"` (`Rng::with_seed(seed).fill(buf)`)
-//! without heap allocations or scratch buffers.
-
-const WY_CONST_0: u64 = 0x2d35_8dcc_aa6c_78a5;
-const WY_CONST_1: u64 = 0x8bb8_4b93_962e_acc9;
+const FASTRAND_2_5_WORD_STEP: u64 = 0x2d35_8dcc_aa6c_78a5;
+const FASTRAND_2_5_MIX: u64 = 0x8bb8_4b93_962e_acc9;
 
 pub static ZERO_CHUNK: [u8; 64 * 1024] = [0; 64 * 1024];
 
+#[derive(Default)]
+pub struct PayloadBuf(Vec<u8>);
+
+impl PayloadBuf {
+    pub const fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    pub fn fill(&mut self, seed: Option<u64>, size: usize) -> &[u8] {
+        if self.0.len() < size {
+            self.0.resize(size, 0);
+        }
+        let slice = &mut self.0[..size];
+        if let Some(seed) = seed {
+            fill(seed, slice);
+        }
+        slice
+    }
+
+    pub fn as_slice(&self, size: usize) -> &[u8] {
+        &self.0[..size]
+    }
+
+    pub fn for_each_tile(
+        &mut self,
+        seed: Option<u64>,
+        offset: usize,
+        length: usize,
+        tile_size: usize,
+        mut on_tile: impl FnMut(&[u8]),
+    ) {
+        if self.0.len() < length {
+            self.0.resize(length, 0);
+        }
+        for (index, tile) in self.0[..length].chunks_mut(tile_size).enumerate() {
+            if let Some(seed) = seed {
+                fill_at(seed, offset + index * tile_size, tile);
+            }
+            on_tile(tile);
+        }
+    }
+}
+
 #[inline(always)]
 const fn wyrand_word(state: u64) -> u64 {
-    let t = (state as u128).wrapping_mul((state ^ WY_CONST_1) as u128);
+    let t = (state as u128).wrapping_mul((state ^ FASTRAND_2_5_MIX) as u128);
     (t as u64) ^ ((t >> 64) as u64)
 }
 
 #[inline(always)]
 const fn state_before_word(seed: u64, word_index: u64) -> u64 {
-    seed.wrapping_add(word_index.wrapping_mul(WY_CONST_0))
+    seed.wrapping_add(word_index.wrapping_mul(FASTRAND_2_5_WORD_STEP))
 }
 
-/// Fill `out` with the exact byte stream of `fastrand::Rng::with_seed(seed).fill(out)`.
 #[inline]
 pub fn fill(seed: u64, out: &mut [u8]) {
     fill_aligned(seed, out);
 }
 
-/// Fill `out` with the bytes at `[offset..offset + out.len()]` of the `seed` stream.
 #[inline]
 pub fn fill_at(seed: u64, offset: usize, mut out: &mut [u8]) {
     if out.is_empty() {
@@ -35,7 +71,7 @@ pub fn fill_at(seed: u64, offset: usize, mut out: &mut [u8]) {
     let rem = offset % 8;
     let mut state = state_before_word(seed, word);
     if rem != 0 {
-        state = state.wrapping_add(WY_CONST_0);
+        state = state.wrapping_add(FASTRAND_2_5_WORD_STEP);
         let bytes = wyrand_word(state).to_ne_bytes();
         let take = (8 - rem).min(out.len());
         out[..take].copy_from_slice(&bytes[rem..rem + take]);
@@ -51,10 +87,10 @@ pub fn fill_at(seed: u64, offset: usize, mut out: &mut [u8]) {
 fn fill_aligned(mut state: u64, out: &mut [u8]) {
     let (chunks32, rem32) = out.as_chunks_mut::<32>();
     for chunk in chunks32 {
-        let s0 = state.wrapping_add(WY_CONST_0);
-        let s1 = s0.wrapping_add(WY_CONST_0);
-        let s2 = s1.wrapping_add(WY_CONST_0);
-        let s3 = s2.wrapping_add(WY_CONST_0);
+        let s0 = state.wrapping_add(FASTRAND_2_5_WORD_STEP);
+        let s1 = s0.wrapping_add(FASTRAND_2_5_WORD_STEP);
+        let s2 = s1.wrapping_add(FASTRAND_2_5_WORD_STEP);
+        let s3 = s2.wrapping_add(FASTRAND_2_5_WORD_STEP);
         state = s3;
         let w0 = wyrand_word(s0).to_ne_bytes();
         let w1 = wyrand_word(s1).to_ne_bytes();
@@ -67,18 +103,16 @@ fn fill_aligned(mut state: u64, out: &mut [u8]) {
     }
     let (chunks8, tail) = rem32.as_chunks_mut::<8>();
     for chunk in chunks8 {
-        state = state.wrapping_add(WY_CONST_0);
+        state = state.wrapping_add(FASTRAND_2_5_WORD_STEP);
         *chunk = wyrand_word(state).to_ne_bytes();
     }
     if !tail.is_empty() {
-        state = state.wrapping_add(WY_CONST_0);
+        state = state.wrapping_add(FASTRAND_2_5_WORD_STEP);
         let bytes = wyrand_word(state).to_ne_bytes();
         tail.copy_from_slice(&bytes[..tail.len()]);
     }
 }
 
-/// Verify in registers (zero allocations, zero writes) that `chunk` equals
-/// `[offset..offset + chunk.len()]` of the `seed` stream.
 #[inline]
 pub fn verify_at(seed: u64, offset: usize, mut chunk: &[u8]) -> bool {
     if chunk.is_empty() {
@@ -88,7 +122,7 @@ pub fn verify_at(seed: u64, offset: usize, mut chunk: &[u8]) -> bool {
     let rem = offset % 8;
     let mut state = state_before_word(seed, word);
     if rem != 0 {
-        state = state.wrapping_add(WY_CONST_0);
+        state = state.wrapping_add(FASTRAND_2_5_WORD_STEP);
         let bytes = wyrand_word(state).to_ne_bytes();
         let take = (8 - rem).min(chunk.len());
         if chunk[..take] != bytes[rem..rem + take] {
@@ -102,10 +136,10 @@ pub fn verify_at(seed: u64, offset: usize, mut chunk: &[u8]) -> bool {
     let (chunks32, rem32) = chunk.as_chunks::<32>();
     let mut diff = 0u64;
     for block in chunks32 {
-        let s0 = state.wrapping_add(WY_CONST_0);
-        let s1 = s0.wrapping_add(WY_CONST_0);
-        let s2 = s1.wrapping_add(WY_CONST_0);
-        let s3 = s2.wrapping_add(WY_CONST_0);
+        let s0 = state.wrapping_add(FASTRAND_2_5_WORD_STEP);
+        let s1 = s0.wrapping_add(FASTRAND_2_5_WORD_STEP);
+        let s2 = s1.wrapping_add(FASTRAND_2_5_WORD_STEP);
+        let s3 = s2.wrapping_add(FASTRAND_2_5_WORD_STEP);
         state = s3;
         let d0 = u64::from_ne_bytes(block[0..8].try_into().unwrap()) ^ wyrand_word(s0);
         let d1 = u64::from_ne_bytes(block[8..16].try_into().unwrap()) ^ wyrand_word(s1);
@@ -118,13 +152,13 @@ pub fn verify_at(seed: u64, offset: usize, mut chunk: &[u8]) -> bool {
     }
     let (chunks8, tail) = rem32.as_chunks::<8>();
     for block in chunks8 {
-        state = state.wrapping_add(WY_CONST_0);
+        state = state.wrapping_add(FASTRAND_2_5_WORD_STEP);
         if u64::from_ne_bytes(*block) != wyrand_word(state) {
             return false;
         }
     }
     if !tail.is_empty() {
-        state = state.wrapping_add(WY_CONST_0);
+        state = state.wrapping_add(FASTRAND_2_5_WORD_STEP);
         let bytes = wyrand_word(state).to_ne_bytes();
         if tail != &bytes[..tail.len()] {
             return false;
@@ -133,7 +167,6 @@ pub fn verify_at(seed: u64, offset: usize, mut chunk: &[u8]) -> bool {
     true
 }
 
-/// Fast word-wide zero check.
 #[inline]
 pub fn is_zero(chunk: &[u8]) -> bool {
     let (chunks32, rem32) = chunk.as_chunks::<32>();
@@ -209,7 +242,6 @@ mod tests {
                 assert_eq!(got, slice, "fill_at mismatch seed={seed} offset={offset}");
                 assert!(verify_at(seed, offset, slice));
 
-                // Streamed chunks with odd sizes
                 let mut pos = 0;
                 for &chunk_len in &[1, 3, 7, 13, 37, 128, 1009, 2901] {
                     let take = chunk_len.min(slice.len() - pos);
@@ -218,7 +250,6 @@ mod tests {
                 }
                 assert_eq!(pos, slice.len());
 
-                // Corruption at unaligned head, body, and tail
                 for bad_pos in [0, 1, 7, 8, 31, 32, 64, slice.len() - 1] {
                     let mut bad = slice.to_vec();
                     bad[bad_pos] ^= 0x80;

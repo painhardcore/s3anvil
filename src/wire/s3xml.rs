@@ -1,9 +1,6 @@
-//! Zero-allocation single-pass `memchr`-accelerated S3 XML parsers.
-
 use anyhow::{Context, Result, ensure};
 use std::borrow::Cow;
 
-/// 8-byte SWAR byte search (100% safe Rust, portable across x86_64 and aarch64).
 #[inline]
 fn find_byte(haystack: &[u8], needle: u8) -> Option<usize> {
     const LO: u64 = 0x0101_0101_0101_0101;
@@ -43,8 +40,6 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     None
 }
 
-/// Unescape XML character entities (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#...;`, `&#x...;`).
-/// Borrows zero-copy whenever no `&` is present.
 #[inline]
 pub fn unescape_xml(raw: &[u8]) -> Result<Cow<'_, str>> {
     let text = std::str::from_utf8(raw).context("invalid UTF-8 in S3 XML")?;
@@ -129,10 +124,6 @@ pub struct ListPageMeta<'a> {
     pub count: usize,
 }
 
-/// Single-pass `memchr`-driven S3 `ListBucketResult` XML parser.
-/// Invokes `on_object(raw_key_bytes_or_unescaped, size)` for each `<Contents>` entry.
-/// Fast path passes raw key bytes (zero UTF-8 scan if caller compares against known-UTF-8 expected key!)
-/// whenever no `&` XML entity appears in the key.
 pub fn parse_list_v2_raw<'a>(
     xml: &'a [u8],
     mut on_object: impl FnMut(Cow<'a, [u8]>, i64) -> Result<()>,
@@ -156,7 +147,6 @@ pub fn parse_list_v2_raw<'a>(
         }
         let b0 = xml[pos];
         if b0 == b'/' {
-            // Closing tag
             let rest = &xml[pos + 1..];
             if in_contents && rest.starts_with(b"Contents>") {
                 let key_raw = cur_key.take().context("listing missing key")?;
@@ -192,7 +182,6 @@ pub fn parse_list_v2_raw<'a>(
                 let val_start = pos + 4;
                 let end_rel = find_byte(&xml[val_start..], b'<').context("unterminated <Key>")?;
                 cur_key = Some(&xml[val_start..val_start + end_rel]);
-                // Advance past `</Key>`
                 let after_lt = val_start + end_rel;
                 if xml[after_lt..].starts_with(b"</Key>") {
                     pos = after_lt + 6;
@@ -267,7 +256,6 @@ pub fn parse_list_v2_raw<'a>(
     })
 }
 
-/// Convenience wrapper returning UTF-8 `Cow<'a, str>` keys.
 pub fn parse_list_v2<'a>(
     xml: &'a [u8],
     mut on_object: impl FnMut(Cow<'a, str>, i64) -> Result<()>,
@@ -281,7 +269,6 @@ pub fn parse_list_v2<'a>(
     })
 }
 
-/// Extract `<UploadId>...</UploadId>` from `InitiateMultipartUploadResult`.
 pub fn parse_upload_id(xml: &[u8]) -> Result<String> {
     let (raw, _) =
         extract_tag(xml, b"<UploadId>", b"</UploadId>").context("missing multipart upload id")?;
@@ -317,7 +304,6 @@ pub fn check_complete_multipart(xml: &[u8]) -> Result<()> {
     }
 }
 
-/// Write XML-escaped text (for `<ETag>` inside `CompleteMultipartUpload`).
 pub fn push_xml_escaped(out: &mut Vec<u8>, text: &str) {
     for b in text.bytes() {
         match b {

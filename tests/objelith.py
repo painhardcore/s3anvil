@@ -445,7 +445,6 @@ def exercise(work, endpoint, env):
     sizes = [int(value.text) for value in listing.findall("./{*}Contents/{*}Size")]
     assert len(sizes) == 24 and set(sizes) == {64, 128}, sizes
     assert sum(sizes) == json.loads(summary)["bytes"] == json.loads(cli("test", run).stdout)["bytes"]
-    # Listings must not leave bytes in the buffer that zero-filled uploads reuse.
     mixed = json.loads(cli("bench", "mixed", run, "--concurrency", "1", "--requests", "30",
                            "--sequence", "list,put,get").stdout)
     assert mixed["successful"] == 30, mixed

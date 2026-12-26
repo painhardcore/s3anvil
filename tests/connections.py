@@ -1,4 +1,3 @@
-"""How native requests treat connections: what is reused, what is reported and what is counted."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -79,25 +78,21 @@ def main():
         _, result = bench(*put)
         assert not result.returncode and Endpoint.connections == 1, result
 
-        # A request the server received but never answered is a failure, sent once.
         lines, result = bench(*put, mode="drop")
         report = json.loads(lines[-1])
         assert result.returncode and report["failed"] == 4 and report["retried"] == 0, report
         assert len(Endpoint.requests) == 8, Endpoint.requests
 
-        # An error response leaves its connection usable.
         lines, result = bench(*put, mode="throttle")
         assert json.loads(lines[-1])["failed"] == 8, result
         assert Endpoint.connections == 1, Endpoint.connections
 
-        # Part connections outlive one upload.
         size = 5 * 1024**2
         multipart = ["--objects", "6", "--size", str(size + 1), "--part-size", str(size), "--concurrency", "1"]
         lines, result = bench("multipart-put", *base, *multipart, "--part-concurrency", "2")
         assert not result.returncode, result
         assert Endpoint.connections == 3, Endpoint.connections
 
-        # 200 alone does not prove that an upload completed.
         for body in (b"", b"<html>Bad Gateway</html>", b"<CompleteMultipartUploadResult>"):
             lines, result = bench("multipart-put", *base, *multipart, complete=body)
             assert json.loads(lines[-1])["failed"] == 6, (body, result)
