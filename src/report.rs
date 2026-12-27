@@ -6,7 +6,12 @@ use chrono::{DateTime, FixedOffset};
 use hdrhistogram::Histogram;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, fs::File, io::Read, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{Read, Write},
+    path::Path,
+};
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
 pub struct EndpointCounts {
@@ -541,8 +546,11 @@ impl ResultFile {
     }
 
     pub fn print(&self) -> Result<()> {
-        println!("{}", self.summary()?);
-        Ok(())
+        // `s3anvil bench put ... | head -n 1` has its run ID by now and closed the pipe.
+        match writeln!(std::io::stdout(), "{}", self.summary()?) {
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+            written => Ok(written?),
+        }
     }
 
     pub fn influx_line(&self, timestamp: u128) -> Result<String> {
