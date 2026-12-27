@@ -276,6 +276,11 @@ def exercise(work, endpoint, env):
         file = next(f for f in run.glob("Get-*.json") if json.loads(f.read_text())["scheduled"] == 9)
         assert sum(n for _, n in json.loads(file.read_text())["latency_us"]) == 9
         assert json.loads(cli("analyze", file).stdout)["bytes"] == 9 * 4096
+        # As after `| head -n 1`, which has closed the pipe.
+        reader, writer = os.pipe()
+        os.close(reader)
+        subprocess.run([CLI, "analyze", file], env=env, stdout=writer, check=True)
+        os.close(writer)
         assert json.loads(cli("compare", file, file).stdout)["throughput_ratio"] == 1
         compared = json.loads(cli("compare", file, file, "--min-throughput-ratio", "1", "--max-p99-ratio", "1").stdout)
         assert compared["p99_ratio"] == 1, compared
